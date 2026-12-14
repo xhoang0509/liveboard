@@ -1,0 +1,119 @@
+[
+  {
+    "addr": "0x28c6c06298d514db089934071355e5743bf21d60",
+    "chain": "eth",
+    "name": "Binance 14",
+    "entity": "binance",
+    "kind": "exchange",
+    "confidence": 0.9,
+    "source": "etherscan public label"
+  },
+  {
+    "addr": "0x21a31ee1afc51d94c2efccaa2092ad1028285549",
+    "chain": "eth",
+    "name": "Binance 15",
+    "entity": "binance",
+    "kind": "exchange",
+    "confidence": 0.85,
+    "source": "etherscan public label"
+  },
+  {
+    "addr": "0xdfd5293d8e347dfe59e90efd55b2956a1343963d",
+    "chain": "eth",
+    "name": "Binance 16",
+    "entity": "binance",
+    "kind": "exchange",
+    "confidence": 0.85,
+    "source": "etherscan public label"
+  },
+  {
+    "addr": "0x503828976d22510aad0201ac7ec88293211d23da",
+    "chain": "eth",
+    "name": "Coinbase 2",
+    "entity": "coinbase",
+    "kind": "exchange",
+    "confidence": 0.85,
+    "source": "etherscan public label"
+  },
+  {
+    "addr": "0x267be1c1d684f78cb4f6a176c4911b741e4ffdc0",
+    "chain": "eth",
+    "name": "Kraken 4",
+    "entity": "kraken",
+    "kind": "exchange",
+    "confidence": 0.8,
+    "source": "etherscan public label"
+  },
+  {
+    "addr": "0x00000000219ab540356cbb839cbe05303d7705fa",
+    "chain": "eth",
+    "name": "Beacon Deposit Contract",
+    "entity": "ethereum",
+    "kind": "contract",
+    "confidence": 0.99,
+    "source": "protocol contract"
+  },
+  {
+    "addr": "0x7a250d5630b4cf539739df2c5dacb4c659f2488d",
+    "chain": "eth",
+    "name": "Uniswap V2 Router",
+    "entity": "uniswap",
+    "kind": "defi",
+    "confidence": 0.99,
+    "source": "protocol contract"
+  },
+  {
+    "addr": "0xe592427a0aece92de3edee1f18e0157c05861564",
+    "chain": "eth",
+    "name": "Uniswap V3 Router",
+    "entity": "uniswap",
+    "kind": "defi",
+    "confidence": 0.97,
+    "source": "protocol contract"
+  },
+  {
+    "addr": "0xdac17f958d2ee523a2206206994597c13d831ec7",
+    "chain": "eth",
+    "name": "USDT",
+    "entity": "tether",
+    "kind": "contract",
+    "confidence": 0.99,
+    "source": "token contract"
+  },
+  {
+    "addr": "0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48",
+    "chain": "eth",
+    "name": "USDC",
+    "entity": "circle",
+    "kind": "contract",
+    "confidence": 0.99,
+    "source": "token contract"
+  },
+  {
+    "addr": "0xc02aaa39b223fe8d0a0e5c4f27ead9083c756cc2",
+    "chain": "eth",
+    "name": "WETH",
+    "entity": "ethereum",
+    "kind": "contract",
+    "confidence": 0.99,
+    "source": "token contract"
+  },
+  {
+    "addr": "0x8894e0a0c962cb723c1976a4421c95949be2d4e3",
+    "chain": "bsc",
+    "name": "Binance BSC Hot",
+    "entity": "binance",
+    "kind": "exchange",
+    "confidence": 0.8,
+    "source": "etherscan public label"
+  },
+  {
+    "addr": "5tzFkiKscXHK5ZXCGbXZxdw7gTjjD1mBwuoFbhUvuAi9",
+    "chain": "sol",
+    "name": "Binance SOL Hot",
+    "entity": "binance",
+    "kind": "exchange",
+    "confidence": 0.8,
+    "source": "public label"
+  }
+]

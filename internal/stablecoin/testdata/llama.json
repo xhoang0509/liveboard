@@ -1,0 +1,32 @@
+{
+ "peggedAssets": [
+  {
+   "symbol": "USDT",
+   "name": "Tether",
+   "price": 0.99931,
+   "circulating": {
+    "peggedUSD": 172297488946.38077
+   },
+   "circulatingPrevDay": {
+    "peggedUSD": 172302485496.5923
+   },
+   "circulatingPrevWeek": {
+    "peggedUSD": 171858996701.6116
+   }
+  },
+  {
+   "symbol": "USDC",
+   "name": "USD Coin",
+   "price": 0.999839640375,
+   "circulating": {
+    "peggedUSD": 69685133048.30638
+   },
+   "circulatingPrevDay": {
+    "peggedUSD": 69732882364.36867
+   },
+   "circulatingPrevWeek": {
+    "peggedUSD": 68793013614.00551
+   }
+  }
+ ]
+}
