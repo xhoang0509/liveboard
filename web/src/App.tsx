@@ -18,7 +18,7 @@ import {
   saveThemePref,
   type ThemePref,
 } from './lib/theme';
-import { market, selectInterval, selectSymbol, setError, useMarket } from './store';
+import { market, selectInterval, selectSymbol, setError, setPerformance, useMarket } from './store';
 import {
   pushCandle,
   pushTrade,
@@ -32,7 +32,7 @@ import {
   startPump,
 } from './runtime';
 import { connect, type Connection } from './lib/socket';
-import { fetchFlows, fetchKlines, fetchPerp, fetchReserves, fetchStableCoins, fetchVnBoard } from './lib/api';
+import { fetchFlows, fetchKlines, fetchPerformance, fetchPerp, fetchReserves, fetchStableCoins, fetchVnBoard } from './lib/api';
 import type {
   ChainHealth,
   ChainStats,
@@ -105,6 +105,29 @@ export default function App() {
 
   // Buffer -> store, tối đa ~8 lần/giây thay vì mỗi message.
   useEffect(() => startPump(), []);
+
+  // Giá tham chiếu 7d..1y cho toàn board. Backend crawl một lần/ngày nên khi đã
+  // có dữ liệu thì hỏi lại rất thưa; lúc chưa sẵn sàng (cold start, Render ngủ)
+  // thì hỏi lại sớm để chip hiện số thay vì "—".
+  useEffect(() => {
+    let stopped = false;
+    let timer = 0;
+    const load = async () => {
+      try {
+        const snap = await fetchPerformance();
+        if (stopped) return;
+        setPerformance(snap.refs ?? {}, snap.periods ?? [], !!snap.ready);
+        timer = window.setTimeout(load, snap.ready ? 10 * 60_000 : 20_000);
+      } catch {
+        if (!stopped) timer = window.setTimeout(load, 30_000);
+      }
+    };
+    void load();
+    return () => {
+      stopped = true;
+      window.clearTimeout(timer);
+    };
+  }, []);
 
   // Phím tắt toàn cục: Ctrl/Cmd+K bật palette; 1–6 đổi interval khi không
   // đang gõ vào input nào (tránh cướp phím khỏi ô tìm kiếm).

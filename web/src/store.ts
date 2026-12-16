@@ -1,6 +1,6 @@
 import { createStore } from 'zustand/vanilla';
 import { useStore } from 'zustand';
-import type { Candle, ConnStatus, Level, Ticker, Trade } from './lib/types';
+import type { Candle, ConnStatus, Level, PerfPeriod, Ticker, Trade } from './lib/types';
 
 export interface MarketState {
   version: number;
@@ -20,6 +20,10 @@ export interface MarketState {
   last: number;
   chg: number;
   error: string | null;
+  /** close tham chiếu theo (symbol, kỳ hạn) để tự tính % hiệu suất */
+  perfRefs: Record<string, Record<string, number>>;
+  perfPeriods: PerfPeriod[];
+  perfReady: boolean;
 }
 
 export const market = createStore<MarketState>()(() => ({
@@ -38,6 +42,9 @@ export const market = createStore<MarketState>()(() => ({
   last: 0,
   chg: 0,
   error: null,
+  perfRefs: {},
+  perfPeriods: [],
+  perfReady: false,
 }));
 
 export function useMarket<T>(selector: (s: MarketState) => T): T {
@@ -55,4 +62,9 @@ export function selectInterval(interval: string): void {
 
 export function setError(error: string | null): void {
   if (market.getState().error !== error) market.setState({ error });
+}
+
+/** Nạp giá tham chiếu các kỳ hạn; % hiệu suất được tính từ giá realtime. */
+export function setPerformance(refs: Record<string, Record<string, number>>, periods: PerfPeriod[], ready: boolean): void {
+  market.setState({ perfRefs: refs, perfPeriods: periods, perfReady: ready });
 }

@@ -1,6 +1,7 @@
 import { memo, useMemo, useState } from 'react';
 import { selectSymbol, useMarket } from '../store';
 import { dirClass, fmtPct, fmtPrice, fmtVol } from '../lib/format';
+import { pctFromRef } from '../lib/perf';
 import { allPinned, groupOf, loadWatchlist, saveWatchlist, togglePin, type Watchlist } from '../lib/watchlist';
 import type { Ticker } from '../lib/types';
 
@@ -17,20 +18,40 @@ function normalizeSym(raw: string | null): string | null {
 export function TickerWall() {
   const tickers = useMarket((s) => s.tickers);
   const symbol = useMarket((s) => s.symbol);
+  const perfRefs = useMarket((s) => s.perfRefs);
+  const perfPeriods = useMarket((s) => s.perfPeriods);
   const [mode, setMode] = useState<ScreenerMode>('vol');
+  // Kỳ hạn cho cột % và cho bộ lọc Tăng/Giảm: '24h' dùng chg của ticker,
+  // các kỳ hạn dài dùng close tham chiếu do backend crawl.
+  const [period, setPeriod] = useState('24h');
   const [wl, setWl] = useState<Watchlist>(() => loadWatchlist());
 
   const pinnedSet = useMemo(() => new Set(allPinned(wl)), [wl]);
 
   const rows = useMemo(() => {
     const list = [...tickers.values()].filter((t) => !pinnedSet.has(t.sym));
+
+    // Cặp chưa đủ lịch sử (null) luôn xuống cuối, không bị coi là 0%.
+    const metric = (t: Ticker): number | null =>
+      period === '24h' ? t.chg : pctFromRef(t, perfRefs[t.sym]?.[period]);
+
     const by: Record<ScreenerMode, (a: Ticker, b: Ticker) => number> = {
       vol: (a, b) => b.quoteVol - a.quoteVol,
-      gain: (a, b) => b.chg - a.chg,
-      lose: (a, b) => a.chg - b.chg,
+      gain: (a, b) => {
+        const pa = metric(a);
+        const pb = metric(b);
+        if (pa === null || pb === null) return pa === null ? (pb === null ? 0 : 1) : -1;
+        return pb - pa;
+      },
+      lose: (a, b) => {
+        const pa = metric(a);
+        const pb = metric(b);
+        if (pa === null || pb === null) return pa === null ? (pb === null ? 0 : 1) : -1;
+        return pa - pb;
+      },
     };
     return list.sort(by[mode]).slice(0, MAX_ROWS);
-  }, [tickers, mode, pinnedSet]);
+  }, [tickers, mode, pinnedSet, period, perfRefs]);
 
   const groupSections = useMemo(
     () =>
@@ -103,6 +124,21 @@ export function TickerWall() {
             {label}
           </button>
         ))}
+
+        <select
+          className="period-select"
+          value={period}
+          onChange={(e) => setPeriod(e.target.value)}
+          aria-label="Kỳ hạn hiệu suất"
+          title="Kỳ hạn cho cột % và cho bộ lọc Tăng/Giảm"
+        >
+          <option value="24h">24h</option>
+          {perfPeriods.map((p) => (
+            <option key={p.key} value={p.key}>
+              {p.label}
+            </option>
+          ))}
+        </select>
       </div>
 
       <div className="table">
@@ -110,7 +146,7 @@ export function TickerWall() {
           <span />
           <span>Cặp</span>
           <span className="num">Giá</span>
-          <span className="num">24h</span>
+          <span className="num">{period === '24h' ? '24h' : period}</span>
           <span className="num">Vol</span>
         </div>
         <div className="tbody">
@@ -130,7 +166,15 @@ export function TickerWall() {
                 </span>
               </div>
               {g.rows.map((t) => (
-                <Row key={t.sym} t={t} active={t.sym === symbol} pinned onTogglePin={onTogglePin} />
+                <Row
+                  key={t.sym}
+                  t={t}
+                  active={t.sym === symbol}
+                  pinned
+                  period={period}
+                  refPrice={perfRefs[t.sym]?.[period]}
+                  onTogglePin={onTogglePin}
+                />
               ))}
             </div>
           ))}
@@ -138,7 +182,15 @@ export function TickerWall() {
           {groupSections.length > 0 && <div className="wl-divider">Tất cả</div>}
 
           {rows.map((t) => (
-            <Row key={t.sym} t={t} active={t.sym === symbol} pinned={false} onTogglePin={onTogglePin} />
+            <Row
+              key={t.sym}
+              t={t}
+              active={t.sym === symbol}
+              pinned={false}
+              period={period}
+              refPrice={perfRefs[t.sym]?.[period]}
+              onTogglePin={onTogglePin}
+            />
           ))}
           {rows.length === 0 && groupSections.length === 0 && <div className="empty">Đang chờ dữ liệu…</div>}
         </div>
@@ -151,13 +203,18 @@ const Row = memo(function Row({
   t,
   active,
   pinned,
+  period,
+  refPrice,
   onTogglePin,
 }: {
   t: Ticker;
   active: boolean;
   pinned: boolean;
+  period: string;
+  refPrice?: number;
   onTogglePin: (sym: string) => void;
 }) {
+  const pct = period === '24h' ? t.chg : pctFromRef(t, refPrice);
   const changed = t.last !== t.prev;
   const up = t.last >= t.prev;
   return (
@@ -179,7 +236,9 @@ const Row = memo(function Row({
         <em>/{t.quote}</em>
       </span>
       <span className="num price">{fmtPrice(t.last)}</span>
-      <span className={`num ${dirClass(t.chg)}`}>{fmtPct(t.chg)}</span>
+      <span className={`num ${pct === null ? 'muted' : dirClass(pct)}`}>
+        {pct === null ? '—' : fmtPct(pct)}
+      </span>
       <span className="num muted">{fmtVol(t.quoteVol)}</span>
     </button>
   );

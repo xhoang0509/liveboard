@@ -247,3 +247,24 @@ export interface ChainHealth {  chain: string;
   height: number;
   error?: string;
 }
+
+/* ------------------------------------------------------------- performance */
+
+/** Một kỳ hạn lookback do backend trả về (7d/30d/90d/180d/1y). */
+export interface PerfPeriod {
+  key: string;
+  label: string;
+  /** số ngày lịch của kỳ hạn */
+  days: number;
+}
+
+/**
+ * Close tham chiếu theo từng cặp và kỳ hạn. Frontend tự tính
+ * pct = last / ref - 1 với giá realtime; thiếu key = cặp chưa đủ lịch sử.
+ */
+export interface PerformanceSnapshot {
+  ready: boolean;
+  asOf?: string;
+  periods: PerfPeriod[];
+  refs: Record<string, Record<string, number>>;
+}

@@ -15,13 +15,23 @@ import {
   type UTCTimestamp,
 } from 'lightweight-charts';
 import { currentCandles, subscribeCandle, subscribeSeed } from '../runtime';
-import { useMarket } from '../store';
+import { selectInterval, useMarket } from '../store';
 import { dirClass, fmtPct, fmtPrice } from '../lib/format';
+import { pctFromRef } from '../lib/perf';
 import { fetchKlines } from '../lib/api';
 import { bollinger, ema, macdSeries, rsiSeries, sma, toLineData, vwapSeries } from '../lib/indicators';
 import type { Candle } from '../lib/types';
 
 type PaneApi = ReturnType<IChartApi['addPane']>;
+
+// Dùng khi backend chưa crawl xong giá tham chiếu: hiện chip rỗng thay vì nhảy layout.
+const PERF_FALLBACK = [
+  { key: '7d', label: '7d', days: 7 },
+  { key: '30d', label: '30d', days: 30 },
+  { key: '90d', label: '90d', days: 90 },
+  { key: '180d', label: '180d', days: 180 },
+  { key: '1y', label: '1y', days: 365 },
+];
 
 function toBar(c: Candle): CandlestickData<UTCTimestamp> {
   return {
@@ -65,6 +75,8 @@ export function ChartPanel() {
   const compareRef = useRef<string | null>(null);
 
   const candlesRef = useRef<Candle[]>([]);
+  // Số nến cần zoom sau khi nạp dữ liệu cho một kỳ hạn (chip 7d/30d/…).
+  const zoomBarsRef = useRef<number | null>(null);
   const ma20Ref = useRef<ISeriesApi<'Line'> | null>(null);
   const ma50Ref = useRef<ISeriesApi<'Line'> | null>(null);
   const ma200Ref = useRef<ISeriesApi<'Line'> | null>(null);
@@ -96,6 +108,8 @@ export function ChartPanel() {
 
   const symbol = useMarket((s) => s.symbol);
   const interval = useMarket((s) => s.interval);
+  const perfRefs = useMarket((s) => s.perfRefs);
+  const perfPeriods = useMarket((s) => s.perfPeriods);
   const tickers = useMarket((s) => s.tickers);
   const t = tickers.get(symbol);
 
@@ -177,6 +191,26 @@ export function ChartPanel() {
       volRef.current = null;
       mainLineRef.current = null;
       cmpLineRef.current = null;
+      // Series/pane thuộc chart vừa bị destroy: giữ ref lại sẽ khiến lần mount
+      // sau dùng object chết (paneIndex() = -1 → assert ở removePane).
+      ma20Ref.current = null;
+      ma50Ref.current = null;
+      ma200Ref.current = null;
+      emaRef.current = null;
+      bbMidRef.current = null;
+      bbUpperRef.current = null;
+      bbLowerRef.current = null;
+      vwapRef.current = null;
+      rsiRef.current = null;
+      rsi70Ref.current = null;
+      rsi30Ref.current = null;
+      macdLineRef.current = null;
+      macdSigRef.current = null;
+      macdHistRef.current = null;
+      rsiPaneRef.current = null;
+      macdPaneRef.current = null;
+      candlesRef.current = [];
+      cmpCandlesRef.current = [];
     };
   }, []);
 
@@ -213,7 +247,15 @@ export function ChartPanel() {
       if (!ref.current) ref.current = chart.addSeries(LineSeries, opts);
       return ref.current;
     };
+    // Chart tự xoá pane ngay khi series cuối cùng của pane bị removeSeries
+    // (_private__cleanupIfPaneIsEmpty), nên ref có thể trỏ tới pane đã chết.
+    // Luôn đối chiếu với chart.panes() thay vì tin vào paneIndex() cũ: index
+    // đó sẽ là -1 và v5 assert "Invalid pane index".
+    const paneAlive = (ref: { current: PaneApi | null }): ref is { current: PaneApi } =>
+      ref.current !== null && chart.panes().includes(ref.current);
+
     const ensurePane = (ref: { current: PaneApi | null }): PaneApi => {
+      if (!paneAlive(ref)) ref.current = null;
       if (!ref.current) {
         ref.current = chart.addPane();
         chart.panes()[0]?.setStretchFactor(3);
@@ -222,10 +264,11 @@ export function ChartPanel() {
       return ref.current;
     };
     const removePane = (ref: { current: PaneApi | null }) => {
-      if (ref.current) {
-        chart.removePane(ref.current.paneIndex());
-        ref.current = null;
-      }
+      if (!ref.current) return;
+      const index = chart.panes().indexOf(ref.current);
+      // index < 0: pane đã bị xoá tự động cùng series cuối, không cần làm gì.
+      if (index >= 0) chart.removePane(index);
+      ref.current = null;
     };
     const ensureLineInPane = (
       pane: PaneApi,
@@ -397,7 +440,16 @@ export function ChartPanel() {
       candlesRef.current = list;
       bars.setData(list.map(toBar));
       vol.setData(list.map(toVol));
-      chart.timeScale().fitContent();
+
+      // Chip kỳ hạn: vẽ đúng vùng nến của kỳ hạn đó thay vì toàn bộ 400 nến.
+      const bars_ = zoomBarsRef.current;
+      if (bars_ && list.length > 2) {
+        zoomBarsRef.current = null;
+        const from = Math.max(0, list.length - bars_ - 1);
+        chart.timeScale().setVisibleLogicalRange({ from, to: list.length + 1 });
+      } else {
+        chart.timeScale().fitContent();
+      }
       drawCompare(list);
       recomputeIndicators();
     };
@@ -450,6 +502,21 @@ export function ChartPanel() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [compareSym, interval, symbol]);
 
+  // Chip kỳ hạn: chuyển chart sang nến ngày và zoom đúng số nến của kỳ hạn.
+  const pickPeriod = (days: number) => {
+    if (interval === '1d') {
+      const chart = chartRef.current;
+      const list = candlesRef.current;
+      if (chart && list.length > 2) {
+        const from = Math.max(0, list.length - days - 1);
+        chart.timeScale().setVisibleLogicalRange({ from, to: list.length + 1 });
+      }
+      return;
+    }
+    zoomBarsRef.current = days;
+    selectInterval('1d');
+  };
+
   return (
     <section className="panel chart">
       <div className="panel-head">
@@ -460,6 +527,27 @@ export function ChartPanel() {
           </h2>
           <span className="chart-price">{fmtPrice(t?.last ?? 0)}</span>
           <span className={dirClass(t?.chg ?? 0)}>{fmtPct(t?.chg ?? 0)}</span>
+
+          <div className="perf-chips" aria-label="Hiệu suất theo kỳ hạn">
+            {(perfPeriods.length > 0 ? perfPeriods : PERF_FALLBACK).map((p) => {
+              const pct = pctFromRef(t, perfRefs[symbol]?.[p.key]);
+              return (
+                <button
+                  key={p.key}
+                  className={`perf-chip ${pct === null ? 'empty' : dirClass(pct)}`}
+                  title={
+                    pct === null
+                      ? `${symbol} chưa đủ lịch sử cho ${p.label}`
+                      : `So với close ${p.days} ngày trước (nến ngày UTC)`
+                  }
+                  onClick={() => pickPeriod(p.days)}
+                >
+                  <em>{p.label}</em>
+                  {pct === null ? ' —' : ` ${fmtPct(pct)}`}
+                </button>
+              );
+            })}
+          </div>
         </div>
 
         <div className="ind-toggles" aria-label="Chỉ báo trên chart">

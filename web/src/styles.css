@@ -1815,6 +1815,58 @@ button {
   background: color-mix(in srgb, var(--accent) 10%, transparent);
 }
 
+/* ------------------------------------------------ hiệu suất theo kỳ hạn */
+
+.perf-chips {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin-left: 8px;
+  flex-wrap: wrap;
+}
+
+.perf-chip {
+  display: inline-flex;
+  gap: 3px;
+  background: transparent;
+  border: 1px solid var(--line);
+  border-radius: 5px;
+  font: inherit;
+  font-size: 10px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  padding: 2px 6px;
+  cursor: pointer;
+  color: var(--muted);
+}
+
+.perf-chip em {
+  font-style: normal;
+  font-weight: 500;
+  opacity: 0.6;
+}
+
+.perf-chip:hover {
+  border-color: color-mix(in srgb, var(--accent) 45%, transparent);
+}
+
+.perf-chip.empty {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.period-select {
+  flex: 0 0 auto;
+  background: var(--panel-2);
+  color: var(--text);
+  border: 1px solid var(--line);
+  border-radius: 5px;
+  font: inherit;
+  font-size: 11px;
+  padding: 3px 4px;
+  cursor: pointer;
+}
+
 /* ------------------------------------------------------- book filter/heat */
 
 .book-filter {

@@ -26,6 +26,7 @@ import (
 	"liveboard/internal/market"
 	"liveboard/internal/mock"
 	"liveboard/internal/onchain"
+	"liveboard/internal/perf"
 	"liveboard/internal/perp"
 	"liveboard/internal/reserve"
 	"liveboard/internal/stablecoin"
@@ -55,6 +56,7 @@ type Server struct {
 	db    *storage.Store
 	vn    *vnstock.Tracker
 	vnCli *vnstock.Client
+	perf  *perf.Tracker
 	upgr  websocket.Upgrader
 
 	statusMu sync.RWMutex
@@ -122,6 +124,7 @@ func (s *Server) Run(ctx context.Context) error {
 	mux.HandleFunc("/api/health", s.handleHealth)
 	mux.HandleFunc("/api/klines", s.handleKlines)
 	mux.HandleFunc("/api/tickers", s.handleTickers)
+	mux.HandleFunc("/api/performance", s.handlePerformance)
 	mux.HandleFunc("/api/onchain/health", s.handleOnchainHealth)
 	mux.HandleFunc("/api/onchain/whales", s.handleOnchainWhales)
 	mux.HandleFunc("/api/onchain/stats", s.handleOnchainStats)
@@ -157,6 +160,12 @@ func (s *Server) Run(ctx context.Context) error {
 			log.Printf("[exchange] không kết nối được nguồn nào — frontend sẽ báo lỗi")
 		} else {
 			s.ex.Start(ctx, s.handlers())
+
+			// Giá tham chiếu 7d..1y: crawl nến ngày ở nền (chỉ một lần lúc
+			// khởi động, sau đó refresh khi sang ngày UTC) để frontend nhân với
+			// giá realtime thành % hiệu suất.
+			s.perf = perf.New(s.ex.Klines, s.store.Symbols)
+			go s.perf.Run(ctx)
 		}
 	}
 
@@ -882,6 +891,27 @@ func (s *Server) handleTickers(w http.ResponseWriter, _ *http.Request) {
 		"serverTime": time.Now().UnixMilli(),
 		"exchange":   s.exchangeName(),
 	})
+}
+
+// handlePerformance trả close tham chiếu của từng kỳ hạn (7d/30d/90d/180d/1y).
+// Frontend tự tính pct = last/ref - 1 với giá realtime nên % luôn chạy theo
+// ticker, không cần thêm request nào.
+func (s *Server) handlePerformance(w http.ResponseWriter, _ *http.Request) {
+	refs := map[string]map[string]float64{}
+	ready := false
+	var asOf time.Time
+	if s.perf != nil {
+		refs, asOf, ready = s.perf.Snapshot()
+	}
+	resp := map[string]any{
+		"ready":   ready,
+		"periods": perf.Periods,
+		"refs":    refs,
+	}
+	if !asOf.IsZero() {
+		resp["asOf"] = asOf.UTC().Format(time.RFC3339)
+	}
+	writeJSON(w, resp)
 }
 
 func (s *Server) handleHealth(w http.ResponseWriter, _ *http.Request) {

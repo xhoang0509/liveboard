@@ -1,4 +1,4 @@
-import type { BtcMetrics, Candle, Flow, Perp, Reserve, StableMint, StableSupply, VnBar, VnBoard, VnProfile, VnRow, VnSearchResult } from './types';
+import type { BtcMetrics, Candle, Flow, PerformanceSnapshot, Perp, Reserve, StableMint, StableSupply, VnBar, VnBoard, VnProfile, VnRow, VnSearchResult } from './types';
 
 export async function fetchKlines(symbol: string, interval: string, limit = 400): Promise<Candle[]> {
   const qs = new URLSearchParams({ symbol, interval, limit: String(limit) });
@@ -85,4 +85,10 @@ export async function fetchVnProfile(symbol: string): Promise<VnProfile | null> 
   if (!res.ok) throw new Error(`HTTP ${res.status}`);
   const body = (await res.json()) as { profile?: VnProfile | null };
   return body.profile ?? null;
+}
+
+export async function fetchPerformance(): Promise<PerformanceSnapshot> {
+  const res = await fetch('/api/performance', { signal: AbortSignal.timeout(30_000) });
+  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+  return (await res.json()) as PerformanceSnapshot;
 }
