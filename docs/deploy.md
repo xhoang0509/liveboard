@@ -30,6 +30,45 @@ Container đọc các biến sau (xem [`docker/entrypoint.sh`](../docker/entrypo
   arm64 cho Oracle A1), push GHCR với tag `latest` / `sha-xxxxxxx` / `vX.Y.Z`,
   rồi kích hoạt deploy (nếu đã cấu hình secret).
 
+### Luồng làm việc: chỉ merge qua PR, không push thẳng `main`
+
+`main` được bảo vệ (branch protection): không push trực tiếp, không force push,
+phải qua PR và checks xanh.
+
+```
+git switch -c feat/ten-viec
+git commit -am "feat: ..."
+git push -u origin feat/ten-viec
+gh pr create --base main --fill
+#  checks: go vet + test / frontend typecheck + build / docker build (amd64, không push)
+gh pr merge --squash --delete-branch
+#  merge xong -> push vào main -> build amd64+arm64 -> push GHCR -> deploy
+```
+
+| Sự kiện | Build | Push GHCR | Deploy |
+|---|---|---|---|
+| Mở/cập nhật PR vào `main` | amd64 (kiểm Dockerfile) | ❌ | ❌ |
+| PR được merge vào `main` | amd64 + arm64 | ✅ `latest`, `sha-…` | ✅ (nếu có secret) |
+| Push tag `v1.2.3` | amd64 + arm64 | ✅ `1.2.3`, `1.2` | ❌ |
+
+Lợi ích: mọi thay đổi đều có diff + review + check trước khi lên production, revert
+bằng một commit merge mới thay vì `reset` lịch sử `main`.
+
+Bật/tắt lại protection bằng CLI:
+
+```bash
+gh api -X PUT repos/xhoang0509/liveboard/branches/main/protection \
+  -f 'required_status_checks[strict]=true' \
+  -f 'required_status_checks[contexts][]=go vet + test' \
+  -f 'required_status_checks[contexts][]=frontend typecheck + build' \
+  -f 'required_status_checks[contexts][]=docker build' \
+  -f 'enforce_admins=false' \
+  -F 'required_pull_request_reviews[required_approving_review_count]=0' \
+  -F 'restrictions=null' \
+  -F 'allow_force_pushes=false' \
+  -F 'allow_deletions=false'
+```
+
 Chạy đúng một lần: **Settings → Actions → General → Workflow permissions** để
 `Read and write permissions` (cần cho `GITHUB_TOKEN` push package).
 

@@ -1,25 +1,25 @@
 name: docker
 
-# Build image đa kiến trúc (amd64 cho Render/Cloud Run, arm64 cho Oracle A1 free),
-# đẩy lên GHCR rồi kích hoạt deploy.
+# Luồng làm việc: branch -> PR vào main -> kiểm tra xanh -> merge.
+#   PR:      build image amd64 để chắc Dockerfile không vỡ, KHÔNG push, KHÔNG deploy.
+#   Merge:   push vào main -> build amd64+arm64 -> push GHCR -> deploy.
+#   Tag v*:  build + push tag version (cắt bản phát hành).
 on:
   push:
     branches: [main]
     tags: ['v*']
   pull_request:
+    branches: [main]
   workflow_dispatch:
 
 concurrency:
-  group: docker-${{ github.ref }}
+  group: docker-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
-
-env:
-  # amd64: Render, Cloud Run. arm64: Oracle Cloud Always Free (Ampere A1).
-  PLATFORMS: linux/amd64,linux/arm64
 
 jobs:
   build:
-    name: build ${{ github.ref_name }}
+    # Tên cố định — branch protection tham chiếu đúng chuỗi này, đừng đổi.
+    name: docker build
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -45,6 +45,7 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
+      # Trên PR chỉ build để kiểm chứng: tag chỉ mang tính mô tả, không push.
       - name: tags
         id: meta
         uses: docker/metadata-action@v5
@@ -61,15 +62,15 @@ jobs:
         with:
           context: .
           file: ./Dockerfile
-          platforms: ${{ env.PLATFORMS }}
+          platforms: ${{ github.event_name == 'pull_request' && 'linux/amd64' || 'linux/amd64,linux/arm64' }}
           push: ${{ github.event_name != 'pull_request' }}
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
           cache-from: type=gha
           cache-to: type=gha,mode=max
 
-  # Render free web service: bật "Deploy Hook" trong Settings, lưu URL vào secret
-  # RENDER_DEPLOY_HOOK_URL. Không có secret thì job này chỉ nhắc rồi thoát.
+  # Chỉ chạy sau khi PR đã merge (tức là có commit mới trên main).
+  # Render: bật "Deploy Hook" trong Settings, lưu URL vào secret RENDER_DEPLOY_HOOK_URL.
   deploy-render:
     name: deploy → render
     needs: build
