@@ -15,13 +15,23 @@ import {
   type UTCTimestamp,
 } from 'lightweight-charts';
 import { currentCandles, subscribeCandle, subscribeSeed } from '../runtime';
-import { useMarket } from '../store';
+import { selectInterval, useMarket } from '../store';
 import { dirClass, fmtPct, fmtPrice } from '../lib/format';
+import { pctFromRef } from '../lib/perf';
 import { fetchKlines } from '../lib/api';
 import { bollinger, ema, macdSeries, rsiSeries, sma, toLineData, vwapSeries } from '../lib/indicators';
 import type { Candle } from '../lib/types';
 
 type PaneApi = ReturnType<IChartApi['addPane']>;
+
+// Dùng khi backend chưa crawl xong giá tham chiếu: hiện chip rỗng thay vì nhảy layout.
+const PERF_FALLBACK = [
+  { key: '7d', label: '7d', days: 7 },
+  { key: '30d', label: '30d', days: 30 },
+  { key: '90d', label: '90d', days: 90 },
+  { key: '180d', label: '180d', days: 180 },
+  { key: '1y', label: '1y', days: 365 },
+];
 
 function toBar(c: Candle): CandlestickData<UTCTimestamp> {
   return {
@@ -65,6 +75,8 @@ export function ChartPanel() {
   const compareRef = useRef<string | null>(null);
 
   const candlesRef = useRef<Candle[]>([]);
+  // Số nến cần zoom sau khi nạp dữ liệu cho một kỳ hạn (chip 7d/30d/…).
+  const zoomBarsRef = useRef<number | null>(null);
   const ma20Ref = useRef<ISeriesApi<'Line'> | null>(null);
   const ma50Ref = useRef<ISeriesApi<'Line'> | null>(null);
   const ma200Ref = useRef<ISeriesApi<'Line'> | null>(null);
@@ -96,6 +108,8 @@ export function ChartPanel() {
 
   const symbol = useMarket((s) => s.symbol);
   const interval = useMarket((s) => s.interval);
+  const perfRefs = useMarket((s) => s.perfRefs);
+  const perfPeriods = useMarket((s) => s.perfPeriods);
   const tickers = useMarket((s) => s.tickers);
   const t = tickers.get(symbol);
 
@@ -426,7 +440,16 @@ export function ChartPanel() {
       candlesRef.current = list;
       bars.setData(list.map(toBar));
       vol.setData(list.map(toVol));
-      chart.timeScale().fitContent();
+
+      // Chip kỳ hạn: vẽ đúng vùng nến của kỳ hạn đó thay vì toàn bộ 400 nến.
+      const bars_ = zoomBarsRef.current;
+      if (bars_ && list.length > 2) {
+        zoomBarsRef.current = null;
+        const from = Math.max(0, list.length - bars_ - 1);
+        chart.timeScale().setVisibleLogicalRange({ from, to: list.length + 1 });
+      } else {
+        chart.timeScale().fitContent();
+      }
       drawCompare(list);
       recomputeIndicators();
     };
@@ -479,6 +502,21 @@ export function ChartPanel() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [compareSym, interval, symbol]);
 
+  // Chip kỳ hạn: chuyển chart sang nến ngày và zoom đúng số nến của kỳ hạn.
+  const pickPeriod = (days: number) => {
+    if (interval === '1d') {
+      const chart = chartRef.current;
+      const list = candlesRef.current;
+      if (chart && list.length > 2) {
+        const from = Math.max(0, list.length - days - 1);
+        chart.timeScale().setVisibleLogicalRange({ from, to: list.length + 1 });
+      }
+      return;
+    }
+    zoomBarsRef.current = days;
+    selectInterval('1d');
+  };
+
   return (
     <section className="panel chart">
       <div className="panel-head">
@@ -489,6 +527,27 @@ export function ChartPanel() {
           </h2>
           <span className="chart-price">{fmtPrice(t?.last ?? 0)}</span>
           <span className={dirClass(t?.chg ?? 0)}>{fmtPct(t?.chg ?? 0)}</span>
+
+          <div className="perf-chips" aria-label="Hiệu suất theo kỳ hạn">
+            {(perfPeriods.length > 0 ? perfPeriods : PERF_FALLBACK).map((p) => {
+              const pct = pctFromRef(t, perfRefs[symbol]?.[p.key]);
+              return (
+                <button
+                  key={p.key}
+                  className={`perf-chip ${pct === null ? 'empty' : dirClass(pct)}`}
+                  title={
+                    pct === null
+                      ? `${symbol} chưa đủ lịch sử cho ${p.label}`
+                      : `So với close ${p.days} ngày trước (nến ngày UTC)`
+                  }
+                  onClick={() => pickPeriod(p.days)}
+                >
+                  <em>{p.label}</em>
+                  {pct === null ? ' —' : ` ${fmtPct(pct)}`}
+                </button>
+              );
+            })}
+          </div>
         </div>
 
         <div className="ind-toggles" aria-label="Chỉ báo trên chart">

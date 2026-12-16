@@ -90,6 +90,17 @@ func (s *Store) Count() int {
 	return len(s.items)
 }
 
+// Symbols trả danh sách symbol hiện có, dùng cho job nền (crawl giá tham chiếu).
+func (s *Store) Symbols() []string {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	out := make([]string, 0, len(s.items))
+	for sym := range s.items {
+		out = append(out, sym)
+	}
+	return out
+}
+
 // Price trả giá gần nhất theo USDT. Nhận cả "BTC" và "BTCUSDT" để phía
 // on-chain không phải biết quy ước đặt tên của sàn.
 func (s *Store) Price(sym string) float64 {

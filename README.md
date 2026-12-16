@@ -85,6 +85,8 @@ internal/binance/     upstream WS: 1 connection, dynamic SUBSCRIBE/UNSUBSCRIBE,
 internal/bybit/       Bybit v5: multi-region (ge/kz/nl/com), merges orderbook deltas,
                       polls REST every 2s for the ticker wall (no all-symbol stream)
 internal/market/      Store: ticker snapshot + "dirty" set for coalescing
+internal/perf/        daily-close crawler: 7d/30d/90d/180d/1y reference prices
+                      (one crawl at boot, refreshed when the UTC day rolls over)
 internal/hub/         Client, fan-out, refcounted focus (many users on one symbol = 1 sub)
 internal/mock/        generates fake data with the same shape
 internal/chain/       BTC/ETH block ingestion (esplora + JSON-RPC), rate limited, retries
@@ -126,6 +128,7 @@ Server → client:
 | `GET /api/health` | upstream status, source name, ticker count, client count |
 | `GET /api/klines?symbol=&interval=&limit=` | historical candles, 10s cache |
 | `GET /api/tickers` | ticker snapshot |
+| `GET /api/performance` | reference daily closes per pair for 7d/30d/90d/180d/1y; the UI computes `last/ref - 1` from the live ticker |
 | `GET /api/onchain/health` | health of each on-chain source (when `-onchain` is on) |
 | `GET /api/onchain/stats` | BTC/ETH stats: tx/s, volume, gas/z-score |
 | `GET /api/onchain/whales?min_usd=&limit=` | latest whales |
