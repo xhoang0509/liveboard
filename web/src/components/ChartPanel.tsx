@@ -177,6 +177,26 @@ export function ChartPanel() {
       volRef.current = null;
       mainLineRef.current = null;
       cmpLineRef.current = null;
+      // Series/pane thuộc chart vừa bị destroy: giữ ref lại sẽ khiến lần mount
+      // sau dùng object chết (paneIndex() = -1 → assert ở removePane).
+      ma20Ref.current = null;
+      ma50Ref.current = null;
+      ma200Ref.current = null;
+      emaRef.current = null;
+      bbMidRef.current = null;
+      bbUpperRef.current = null;
+      bbLowerRef.current = null;
+      vwapRef.current = null;
+      rsiRef.current = null;
+      rsi70Ref.current = null;
+      rsi30Ref.current = null;
+      macdLineRef.current = null;
+      macdSigRef.current = null;
+      macdHistRef.current = null;
+      rsiPaneRef.current = null;
+      macdPaneRef.current = null;
+      candlesRef.current = [];
+      cmpCandlesRef.current = [];
     };
   }, []);
 
@@ -213,7 +233,15 @@ export function ChartPanel() {
       if (!ref.current) ref.current = chart.addSeries(LineSeries, opts);
       return ref.current;
     };
+    // Chart tự xoá pane ngay khi series cuối cùng của pane bị removeSeries
+    // (_private__cleanupIfPaneIsEmpty), nên ref có thể trỏ tới pane đã chết.
+    // Luôn đối chiếu với chart.panes() thay vì tin vào paneIndex() cũ: index
+    // đó sẽ là -1 và v5 assert "Invalid pane index".
+    const paneAlive = (ref: { current: PaneApi | null }): ref is { current: PaneApi } =>
+      ref.current !== null && chart.panes().includes(ref.current);
+
     const ensurePane = (ref: { current: PaneApi | null }): PaneApi => {
+      if (!paneAlive(ref)) ref.current = null;
       if (!ref.current) {
         ref.current = chart.addPane();
         chart.panes()[0]?.setStretchFactor(3);
@@ -222,10 +250,11 @@ export function ChartPanel() {
       return ref.current;
     };
     const removePane = (ref: { current: PaneApi | null }) => {
-      if (ref.current) {
-        chart.removePane(ref.current.paneIndex());
-        ref.current = null;
-      }
+      if (!ref.current) return;
+      const index = chart.panes().indexOf(ref.current);
+      // index < 0: pane đã bị xoá tự động cùng series cuối, không cần làm gì.
+      if (index >= 0) chart.removePane(index);
+      ref.current = null;
     };
     const ensureLineInPane = (
       pane: PaneApi,
