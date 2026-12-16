@@ -1,9 +1,14 @@
 # syntax=docker/dockerfile:1
 # LiveBoard: 1 container = Vite build + Go relay (serve luôn web/dist ở cùng port).
 # Cùng một image dùng cho Render (free web service) và Oracle VM (docker compose).
+#
+# Multi-arch: frontend và Go đều build trên $BUILDPLATFORM (kiến trúc của runner)
+# rồi cross-compile sang $TARGETARCH. Nếu để buildx chạy npm/Go dưới QEMU thì
+# image arm64 cho Oracle A1 mất gần một tiếng; cách này chỉ stage runtime là
+# phải kéo base image của kiến trúc đích.
 
 # ---------- 1. frontend ----------
-FROM node:22-alpine AS web
+FROM --platform=$BUILDPLATFORM node:22-alpine AS web
 WORKDIR /src/web
 COPY web/package.json web/package-lock.json ./
 RUN npm ci --no-audit --no-fund
@@ -12,14 +17,17 @@ RUN npm run build
 
 # ---------- 2. backend ----------
 # modernc.org/sqlite là pure Go -> CGO_ENABLED=0, binary tĩnh, image nhỏ.
-FROM golang:1.26-alpine AS build
+FROM --platform=$BUILDPLATFORM golang:1.26-alpine AS build
 WORKDIR /src
 ENV CGO_ENABLED=0
 COPY go.mod go.sum ./
 RUN go mod download
 COPY cmd/ ./cmd/
 COPY internal/ ./internal/
-RUN go build -trimpath -ldflags "-s -w" -o /out/liveboard ./cmd/relay
+ARG TARGETOS
+ARG TARGETARCH
+RUN GOOS=$TARGETOS GOARCH=$TARGETARCH \
+    go build -trimpath -ldflags "-s -w" -o /out/liveboard ./cmd/relay
 
 # ---------- 3. runtime ----------
 FROM alpine:3.22
