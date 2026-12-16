@@ -59,6 +59,10 @@ Mỗi candidate phải qua **hai** cửa: WS mở được **và** REST trả v�
 spot đủ lớn (có `BTCUSDT` + ≥100 cặp USDT). Cửa thứ hai để loại các mirror
 "mở cổng nhưng rỗng dữ liệu" — ví dụ `api.bybit.nl` chỉ niêm yết vài cặp USDC.
 
+Riêng `binance` còn phải qua **cửa thứ ba**: một request `klines` thật. Binance
+chặn IP datacenter (Render, Cloud Run, VPS) bằng `418`/`451` — WS vẫn mở được và
+`exchangeInfo` vẫn 200, nên chỉ probe WS sẽ chọn nhầm nguồn chết.
+
 Chọn tay:
 
 ```bash

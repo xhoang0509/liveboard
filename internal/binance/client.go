@@ -410,6 +410,34 @@ func (c *Client) Klines(ctx context.Context, symbol, interval string, limit int)
 	return nil, lastErr
 }
 
+// Usable kiểm tra nguồn Binance thật sự dùng được từ máy này: REST klines phải
+// trả 200 kèm dữ liệu. Chỉ probe WS là chưa đủ — IP datacenter (Render, Cloud
+// Run, VPS) thường bị Binance chặn bằng 418/451: WS vẫn mở được, exchangeInfo
+// vẫn 200, nhưng klines thì hỏng.
+func Usable(ctx context.Context) bool {
+	cctx, cancel := context.WithTimeout(ctx, 8*time.Second)
+	defer cancel()
+
+	for _, host := range defaultRESTHosts {
+		url := host + "/api/v3/klines?symbol=BTCUSDT&interval=1m&limit=1"
+		req, err := http.NewRequestWithContext(cctx, http.MethodGet, url, nil)
+		if err != nil {
+			continue
+		}
+		resp, err := httpClient.Do(req)
+		if err != nil {
+			continue
+		}
+		var rows [][]any
+		err = json.NewDecoder(resp.Body).Decode(&rows)
+		resp.Body.Close()
+		if err == nil && resp.StatusCode == http.StatusOK && len(rows) > 0 {
+			return true
+		}
+	}
+	return false
+}
+
 func (c *Client) klinesFrom(ctx context.Context, host, symbol, interval string, limit int) ([]market.Candle, error) {
 	url := fmt.Sprintf("%s/api/v3/klines?symbol=%s&interval=%s&limit=%d", host, symbol, interval, limit)
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)

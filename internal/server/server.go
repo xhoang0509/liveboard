@@ -203,6 +203,10 @@ func candidates() []candidate {
 		{
 			name:  "binance",
 			probe: "wss://stream.binance.com:443/stream",
+			// Binance chặn IP datacenter (Render/Cloud Run/VPS) bằng 418/451:
+			// WS vẫn mở, exchangeInfo vẫn 200, nhưng klines hỏng -> phải thử
+			// klines thật thì mới loại được nguồn "mở cổng nhưng vô dụng".
+			check: func(ctx context.Context) bool { return binance.Usable(ctx) },
 			build: func() exchange.Exchange { return binance.New(nil, nil) },
 		},
 	}

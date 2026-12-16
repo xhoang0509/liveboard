@@ -224,7 +224,13 @@ export default function App() {
         if (!cancelled) seedCandles(list);
       })
       .catch((err: unknown) => {
-        if (!cancelled) setError(`Không tải được nến ${symbol}: ${String(err)}`);
+        if (cancelled) return;
+        // Production: không lộ chi tiết upstream cho người dùng cuối.
+        setError(
+          import.meta.env.DEV
+            ? `Không tải được nến ${symbol}: ${String(err)}`
+            : `Chưa tải được nến ${symbol} — đang thử lại.`,
+        );
       });
 
     return () => {
@@ -331,12 +337,15 @@ export default function App() {
     };
   }, [view]);
 
-  // Nếu 10s mà chưa có ticker nào: gần như chắc chắn backend không tới được Binance.
+  // Nếu 10s mà chưa có ticker nào: gần như chắc chắn backend không tới được sàn.
+  // Chỉ gợi ý `make dev-mock` khi chạy dev; production chỉ báo đang thử lại.
   useEffect(() => {
     const id = window.setTimeout(() => {
       if (status !== 'live') {
         setError(
-          'Chưa nhận được dữ liệu. Nếu bạn đang ở mạng chặn Binance, chạy backend bằng `make dev-mock`.',
+          import.meta.env.DEV
+            ? 'Chưa nhận được dữ liệu. Nếu mạng chặn Binance, chạy backend bằng `make dev-mock`.'
+            : 'Chưa nhận được dữ liệu từ nguồn — đang thử lại.',
         );
       }
     }, 10_000);
