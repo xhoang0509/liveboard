@@ -25,7 +25,10 @@ type Block struct {
 	Height int64
 	TS     int64 // unix ms — thời điểm block (hoặc lúc quét, với mempool)
 
-	TxCount      int
+	TxCount int
+	// Incomplete = quét thiếu một phần (vd bị 429 sau retry). Whale lấy
+	// được vẫn hợp lệ, nhưng volume/txCount không dùng cho thống kê.
+	Incomplete   bool
 	VolumeNative float64 // transfer volume đã trừ change output (nếu chain hỗ trợ)
 	FeesNative   float64
 	GasGwei      float64

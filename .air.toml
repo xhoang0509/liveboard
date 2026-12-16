@@ -1,0 +1,31 @@
+# Cấu hình Air cho live-reload backend khi chạy `make dev`.
+# Frontend dùng Vite HMR riêng; Air chỉ trông thư mục Go.
+root = "."
+testdata_dir = "tmp"
+tmp_dir = "tmp"
+
+[build]
+# Wrapper để truyền flag qua env (dev.sh xuất LIVEBOARD_EXTRA_ARGS=-mock/-replay...)
+bin = "./scripts/run-relay.sh"
+cmd = "go build -o ./tmp/liveboard ./cmd/relay"
+delay = 600
+exclude_dir = ["web", "tmp", "bin", "data", "node_modules"]
+include_ext = ["go"]
+exclude_regex = ["_test\\.go$"]
+kill_delay = "500ms"
+log = "build-errors.log"
+poll = false
+send_interrupt = true
+stop_on_error = false
+
+[color]
+main = "yellow"
+watcher = "cyan"
+build = "yellow"
+runner = "green"
+
+[log]
+time = true
+
+[misc]
+clean_on_exit = true

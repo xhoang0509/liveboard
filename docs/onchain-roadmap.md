@@ -230,6 +230,7 @@ REST mới:
 | P1 | ✅ xong 2026-12-14 | ETH+BTC live, whale feed (label + confidence), 4 REST + 4 WS topic, `-replay`; UI verify 0 console error |
 | P2 | 🚧 đang làm | OC-307/605/604/304/305 xong; còn OC-502 SQLite + metrics series |
 | P6 (E10) | 🚧 đang làm | Tích sản BTC: OC-920 ✅ + SQLite (OC-502 ◐) xong; tiếp OC-921 → 924 |
+| P7 (E11) | 🚧 đang làm | Màn Chứng khoán VN: OC-1001 → 1008 |
 | P3–P5 | ⬜ chưa | |
 
 Ký hiệu trong backlog: ✅ xong · ◐ một phần · (trống) chưa làm.
@@ -357,6 +358,7 @@ P2 = nice-to-have trong phase.
 | OC-606 ✅ | Badge "label-only" / "stale" / "learning baseline n%" | S | P0 | 404 |
 | OC-607 ✅ | Click whale row → focus symbol trên chart | S | P1 | 603 |
 | OC-608 | Panel "Signals" cho alert P4 | M | P2 | 308 |
+| OC-609 ✅ | Chart indicators: MA20/50/200, EMA20, Bollinger, VWAP, RSI+MACD (pane riêng, nút bật/tắt) | M | P1 | — |
 
 ### Epic E7 — Quality
 | ID | Story | Sz | Pri | Phụ thuộc |
@@ -412,10 +414,25 @@ Nguyên tắc: mua đều theo lịch, không bỏ tuần nào; số tiền từ
 | ID | Story | Sz | Pri | Phụ thuộc |
 |---|---|---|---|---|
 | OC-920 ✅ | Backend BTC metrics 5y: interval `W` + `/api/onchain/btc-metrics` (Mayer, 200WMA, drawdown ATH, log bands, score/multiplier) + test | M | P1 | 104 |
-| OC-921 ✅ | Tab "Tích sản": Accumulation Score gauge + multiplier tuần này + chart log bands | M | P1 | 920 |
+| OC-921 ◐ | Tab "Tích sản" (UI đã gỡ 2026-12-14 theo yêu cầu; backend metrics + SQLite giữ nguyên) | M | P1 | 920 |
 | OC-922 | Sổ DCA cá nhân (localStorage): lệnh mua, giá vốn TB, PnL, tiến độ mục tiêu 5y | M | P1 | 921 |
 | OC-923 | Backtest DCA theo rule trên lịch sử nến tuần, so với mua đều và all-in | M | P1 | 920 |
 | OC-924 | Puell Multiple từ `blockchain.info/miners-revenue` đưa vào score | S | P2 | 920 |
+
+### Epic E11 — Màn Chứng khoán VN
+
+| ID | Story | Sz | Pri | Phụ thuộc |
+|---|---|---|---|---|
+| OC-1001 ◐ | Spike nguồn VN: VNDirect dchart ✅ nến OHLCV (mã + VNINDEX + intraday); TCBS ❌ 403 blacklist, vndirect v4 ❌ timeout; realtime depth/khối ngoại chưa xác nhận | M | P0 | — |
+| OC-1002 ✅ | Backend `vnstock`: poll board VN30 + chỉ số từ dchart, REST `/api/vn/board` + `/api/vn/bars`, WS `vn.board` | M | P0 | 1001 |
+| OC-1003 ✅ | Tab "Cổ phiếu VN": bảng VN30 màu trần/sàn/tham chiếu + badge trạng thái phiên | M | P0 | 1002 |
+| OC-1004 ✅ | Chart mã VN (nến ngày/intraday) dùng chung bộ indicator với chart crypto | M | P1 | 1002 |
+| OC-1005 | Sổ lệnh 3 mức + dòng tiền khối ngoại (chờ nguồn realtime OC-1001) | M | P1 | 1001 |
+| OC-1006 ✅ | Heatmap ngành + top thanh khoản/thỏa thuận | M | P2 | 1002 |
+| OC-1007 | Fundamental screener + hồ sơ/sự kiện doanh nghiệp | L | P2 | 1002 |
+| OC-1008 | Watchlist + alerts VN (chạm trần/sàn, khối ngoại đột biến) | M | P2 | 1003 |
+| OC-1010 ✅ | Hồ sơ doanh nghiệp + chỉ số cơ bản từ Vietstock (P/E, P/B, P/S, EPS, BVPS, cổ tức, beta, vốn hoá, 52W, room ngoại, dư mua/bán best) + `/api/vn/profile` | M | P1 | 1002 |
+| OC-1011 | BCTC theo quý: reverse-engineer streaming API st-api của Vietstock (đã probe: trang statement không render sẵn bảng quý) | M | P2 | 1010 |
 
 ---
 

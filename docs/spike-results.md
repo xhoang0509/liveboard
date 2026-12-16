@@ -47,3 +47,28 @@ Ngày 2026-12-14. Môi trường: mạng sau Cloudflare Gateway, không API key.
 
 Kết luận: perp keyless khả thi qua Bybit-ge REST (poll, không cần WS riêng).
 Triển khai thành OC-919.
+
+## Sự cố 429 khi ingest BTC (2026-12-14 16:13)
+
+Block 980111 bị Blockstream trả 429 hàng loạt từ trang ~135 khi 4 worker page
+song song không giới hạn nhịp; bản cũ log từng trang và vẫn tính block thiếu
+trang như block đủ (volume sai). Đã sửa:
+
+- Rate limiter toàn cục ~2 req/s cho mọi request esplora (mempool/tip/page/enrich)
+- Retry 6 lần với backoff mũ + jitter, tôn trọng `Retry-After`, cho 429/5xx/lỗi mạng/timeout
+- Trang lỗi được đếm và log tổng hợp 1 lần/block; block thiếu trang đánh dấu
+  `Incomplete` — vẫn dùng whale lấy được nhưng bỏ qua mẫu volume/txCount
+- `tipHash` dùng chung lõi retry với `getJSON`; lỗi chỉ log và thử lại chu kỳ sau, không panic/crash
+
+## OC-1001 — Nguồn chứng khoán VN (2026-12-14)
+
+| Nguồn | Kết quả |
+|---|---|
+| `dchart-api.vndirect.com.vn/dchart/history` | ✅ OHLCV cho mã + VNINDEX, resolution D và intraday (5m) đều 200 |
+| `api.vndirect.com.vn/v4/stock_prices` | ❌ Timeout (000) từ mạng này |
+| TCBS Insight | ❌ 403 "IP Addr has been blacklist" |
+| FireAnt | Host tới được, endpoint đoán sai (404); cần tìm đúng endpoint/token |
+| hose.vn | 302 tới được |
+
+Kết luận: nến + giá đóng cửa/mới nhất lấy được qua dchart. Sổ 3 mức, dư
+mua/bán, khối ngoại realtime chưa có nguồn xác nhận — OC-1005 treo vào spike tiếp.

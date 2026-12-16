@@ -7,7 +7,7 @@ NPM   := $(shell command -v npm)
 .PHONY: help dev dev-mock dev-chain dev-chain-replay build web deps run run-mock fmt vet test tidy clean backlog
 
 help:
-	@echo "make dev              # Go relay (:8080) + Vite (:5173) — giá thật + on-chain"
+	@echo "make dev              # Go relay (air hot-reload) + Vite HMR (:5173) — giá thật + on-chain (NOAIR=1 để tắt air)"
 	@echo "make dev-mock         # dữ liệu giả, không cần mạng"
 	@echo "make dev-chain        # như dev nhưng log on-chain rõ hơn (alias)"
 	@echo "make dev-chain-replay # on-chain phát lại block đã capture, không cần mạng"

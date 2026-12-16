@@ -1,11 +1,12 @@
 import { useMemo, useRef, useState } from 'react';
 import { selectInterval, selectSymbol, useMarket } from '../store';
 import { dirClass, fmtPct, fmtPrice } from '../lib/format';
+import { Monitor, Moon, Sun } from 'lucide-react';
 import type { ThemePref } from '../lib/theme';
 
 const INTERVALS = ['1m', '5m', '15m', '1h', '4h', '1d'];
 
-export type View = 'market' | 'onchain' | 'accum';
+export type View = 'market' | 'onchain' | 'stocks';
 
 export function Header({
   view,
@@ -72,11 +73,11 @@ export function Header({
           On-chain
         </button>
         <button
-          className={view === 'accum' ? 'tab active' : 'tab'}
-          onClick={() => onView('accum')}
-          title="Tích sản BTC dài hạn 5 năm: điểm vùng giá + hệ số mua tuần"
+          className={view === 'stocks' ? 'tab active' : 'tab'}
+          onClick={() => onView('stocks')}
+          title="Chứng khoán Việt Nam: bảng VN30, VNINDEX, chart mã"
         >
-          Tích sản
+          Cổ phiếu VN
         </button>
       </div>
 
@@ -138,10 +139,17 @@ export function Header({
       <div className="right">
         {onCycleTheme && themePref && (
           <button
-            className="tv-btn"
+            className="tv-btn theme-btn"
             onClick={onCycleTheme}
             title="Theme: Dark → Light → System (theo hệ điều hành)"
           >
+            {themePref === 'dark' ? (
+              <Moon size={14} strokeWidth={2} aria-hidden />
+            ) : themePref === 'light' ? (
+              <Sun size={14} strokeWidth={2} aria-hidden />
+            ) : (
+              <Monitor size={14} strokeWidth={2} aria-hidden />
+            )}
             {themePref === 'dark' ? 'Dark' : themePref === 'light' ? 'Light' : 'System'}
           </button>
         )}

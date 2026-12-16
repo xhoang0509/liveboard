@@ -11,6 +11,7 @@ import type {
   StableSupply,
   Ticker,
   Trade,
+  VnBoard,
   Whale,
 } from './types';
 
@@ -31,6 +32,7 @@ export interface SocketHandlers {
   onReserves?: (reserves: Reserve[]) => void;
   onPerpList?: (perps: Perp[]) => void;
   onBtcList?: (metrics: BtcMetrics | null) => void;
+  onVnBoard?: (board: VnBoard) => void;
 }
 
 export interface Connection {
@@ -138,6 +140,9 @@ export function connect(h: SocketHandlers): Connection {
           break;
         case 'btclt.list':
           h.onBtcList?.((m.data?.metrics ?? null) as BtcMetrics | null);
+          break;
+        case 'vn.board':
+          h.onVnBoard?.(m.data as VnBoard);
           break;
       }
     };

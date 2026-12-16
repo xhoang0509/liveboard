@@ -5,6 +5,7 @@ import {
   CrosshairMode,
   HistogramSeries,
   LineSeries,
+  LineStyle,
   createChart,
   type CandlestickData,
   type HistogramData,
@@ -17,7 +18,10 @@ import { currentCandles, subscribeCandle, subscribeSeed } from '../runtime';
 import { useMarket } from '../store';
 import { dirClass, fmtPct, fmtPrice } from '../lib/format';
 import { fetchKlines } from '../lib/api';
+import { bollinger, ema, macdSeries, rsiSeries, sma, toLineData, vwapSeries } from '../lib/indicators';
 import type { Candle } from '../lib/types';
+
+type PaneApi = ReturnType<IChartApi['addPane']>;
 
 function toBar(c: Candle): CandlestickData<UTCTimestamp> {
   return {
@@ -37,6 +41,19 @@ function toVol(c: Candle): HistogramData<UTCTimestamp> {
   };
 }
 
+/* ------------------------------------------------------------ indicators */
+
+type IndKey = 'ma' | 'ema' | 'bb' | 'vwap' | 'rsi' | 'macd';
+
+const IND_DEFS: { key: IndKey; label: string; title: string }[] = [
+  { key: 'ma', label: 'MA', title: 'SMA 20 / 50 / 200' },
+  { key: 'ema', label: 'EMA', title: 'EMA 20' },
+  { key: 'bb', label: 'BB', title: 'Bollinger Bands 20, 2σ' },
+  { key: 'vwap', label: 'VWAP', title: 'VWAP từ dữ liệu đã tải' },
+  { key: 'rsi', label: 'RSI', title: 'RSI 14 (pane dưới)' },
+  { key: 'macd', label: 'MACD', title: 'MACD 12,26,9 (pane dưới)' },
+];
+
 export function ChartPanel() {
   const boxRef = useRef<HTMLDivElement>(null);
   const chartRef = useRef<IChartApi | null>(null);
@@ -47,7 +64,35 @@ export function ChartPanel() {
   const cmpCandlesRef = useRef<Candle[]>([]);
   const compareRef = useRef<string | null>(null);
 
+  const candlesRef = useRef<Candle[]>([]);
+  const ma20Ref = useRef<ISeriesApi<'Line'> | null>(null);
+  const ma50Ref = useRef<ISeriesApi<'Line'> | null>(null);
+  const ma200Ref = useRef<ISeriesApi<'Line'> | null>(null);
+  const emaRef = useRef<ISeriesApi<'Line'> | null>(null);
+  const bbMidRef = useRef<ISeriesApi<'Line'> | null>(null);
+  const bbUpperRef = useRef<ISeriesApi<'Line'> | null>(null);
+  const bbLowerRef = useRef<ISeriesApi<'Line'> | null>(null);
+  const vwapRef = useRef<ISeriesApi<'Line'> | null>(null);
+  const rsiRef = useRef<ISeriesApi<'Line'> | null>(null);
+  const rsi70Ref = useRef<ISeriesApi<'Line'> | null>(null);
+  const rsi30Ref = useRef<ISeriesApi<'Line'> | null>(null);
+  const macdLineRef = useRef<ISeriesApi<'Line'> | null>(null);
+  const macdSigRef = useRef<ISeriesApi<'Line'> | null>(null);
+  const macdHistRef = useRef<ISeriesApi<'Histogram'> | null>(null);
+  const rsiPaneRef = useRef<PaneApi | null>(null);
+  const macdPaneRef = useRef<PaneApi | null>(null);
+
   const [compareSym, setCompareSym] = useState<string>('');
+  const [indicators, setIndicators] = useState<Record<IndKey, boolean>>({
+    ma: true,
+    ema: false,
+    bb: true,
+    vwap: false,
+    rsi: false,
+    macd: false,
+  });
+  const indRef = useRef(indicators);
+  indRef.current = indicators;
 
   const symbol = useMarket((s) => s.symbol);
   const interval = useMarket((s) => s.interval);
@@ -103,7 +148,7 @@ export function ChartPanel() {
       lastValueVisible: false,
     });
 
-    chart.priceScale('vol').applyOptions({ scaleMargins: { top: 0.84, bottom: 0 } });
+    chart.priceScale('vol').applyOptions({ scaleMargins: { top: 0.88, bottom: 0 } });
 
     chartRef.current = chart;
     barRef.current = bars;
@@ -134,6 +179,150 @@ export function ChartPanel() {
       cmpLineRef.current = null;
     };
   }, []);
+
+  /* ---------------------------------------------------------- indicators */
+
+  const applyMargins = (f: Record<IndKey, boolean>) => {
+    const chart = chartRef.current;
+    if (!chart) return;
+    chart.priceScale('vol').applyOptions({ scaleMargins: { top: 0.88, bottom: 0 } });
+    // Scale của series nến không nhất thiết là 'right' trong v5 — lấy qua series.
+    barRef.current?.priceScale().applyOptions({
+      scaleMargins: { top: 0.08, bottom: 0.14 },
+    });
+    void f;
+  };
+
+  const recomputeIndicators = () => {
+    const chart = chartRef.current;
+    const candles = candlesRef.current;
+    if (!chart || candles.length < 2) return;
+    const f = indRef.current;
+    const closes = candles.map((c) => c.close);
+
+    const remove = (ref: { current: ISeriesApi<'Line'> | ISeriesApi<'Histogram'> | null }) => {
+      if (ref.current) {
+        chart.removeSeries(ref.current);
+        ref.current = null;
+      }
+    };
+    const ensureLine = (
+      ref: { current: ISeriesApi<'Line'> | null },
+      opts: Parameters<IChartApi['addSeries']>[1],
+    ): ISeriesApi<'Line'> => {
+      if (!ref.current) ref.current = chart.addSeries(LineSeries, opts);
+      return ref.current;
+    };
+    const ensurePane = (ref: { current: PaneApi | null }): PaneApi => {
+      if (!ref.current) {
+        ref.current = chart.addPane();
+        chart.panes()[0]?.setStretchFactor(3);
+        ref.current.setStretchFactor(1);
+      }
+      return ref.current;
+    };
+    const removePane = (ref: { current: PaneApi | null }) => {
+      if (ref.current) {
+        chart.removePane(ref.current.paneIndex());
+        ref.current = null;
+      }
+    };
+    const ensureLineInPane = (
+      pane: PaneApi,
+      ref: { current: ISeriesApi<'Line'> | null },
+      opts: Parameters<PaneApi['addSeries']>[1],
+    ): ISeriesApi<'Line'> => {
+      if (!ref.current) ref.current = pane.addSeries(LineSeries, opts);
+      return ref.current;
+    };
+
+    if (f.ma) {
+      ensureLine(ma20Ref, { color: '#f0b90b', lineWidth: 1, priceLineVisible: false, lastValueVisible: false, crosshairMarkerVisible: false });
+      ensureLine(ma50Ref, { color: '#5aa9e6', lineWidth: 1, priceLineVisible: false, lastValueVisible: false, crosshairMarkerVisible: false });
+      ensureLine(ma200Ref, { color: '#b48ce6', lineWidth: 2, priceLineVisible: false, lastValueVisible: false, crosshairMarkerVisible: false });
+      ma20Ref.current?.setData(toLineData(candles, sma(closes, 20)));
+      ma50Ref.current?.setData(toLineData(candles, sma(closes, 50)));
+      ma200Ref.current?.setData(toLineData(candles, sma(closes, 200)));
+    } else {
+      remove(ma20Ref); remove(ma50Ref); remove(ma200Ref);
+    }
+
+    if (f.ema) {
+      ensureLine(emaRef, { color: '#ff8c42', lineWidth: 1, priceLineVisible: false, lastValueVisible: false, crosshairMarkerVisible: false });
+      emaRef.current?.setData(toLineData(candles, ema(closes, 20)));
+    } else {
+      remove(emaRef);
+    }
+
+    if (f.bb) {
+      ensureLine(bbMidRef, { color: 'rgba(150,160,175,0.8)', lineWidth: 1, priceLineVisible: false, lastValueVisible: false, crosshairMarkerVisible: false });
+      ensureLine(bbUpperRef, { color: 'rgba(14,203,129,0.7)', lineWidth: 1, lineStyle: LineStyle.Dashed, priceLineVisible: false, lastValueVisible: false, crosshairMarkerVisible: false });
+      ensureLine(bbLowerRef, { color: 'rgba(246,70,93,0.7)', lineWidth: 1, lineStyle: LineStyle.Dashed, priceLineVisible: false, lastValueVisible: false, crosshairMarkerVisible: false });
+      const bb = bollinger(closes);
+      bbMidRef.current?.setData(toLineData(candles, bb.mid));
+      bbUpperRef.current?.setData(toLineData(candles, bb.upper));
+      bbLowerRef.current?.setData(toLineData(candles, bb.lower));
+    } else {
+      remove(bbMidRef); remove(bbUpperRef); remove(bbLowerRef);
+    }
+
+    if (f.vwap) {
+      ensureLine(vwapRef, { color: '#e6e6e6', lineWidth: 2, priceLineVisible: false, lastValueVisible: false, crosshairMarkerVisible: false });
+      vwapRef.current?.setData(toLineData(candles, vwapSeries(candles)));
+    } else {
+      remove(vwapRef);
+    }
+
+    if (f.rsi) {
+      const pane = ensurePane(rsiPaneRef);
+      ensureLineInPane(pane, rsiRef, { color: '#b48ce6', lineWidth: 2, priceFormat: { type: 'price', precision: 0, minMove: 1 }, priceLineVisible: false, lastValueVisible: false, crosshairMarkerVisible: false });
+      ensureLineInPane(pane, rsi70Ref, { color: 'rgba(246,70,93,0.6)', lineWidth: 1, lineStyle: LineStyle.Dashed, priceLineVisible: false, lastValueVisible: false, crosshairMarkerVisible: false });
+      ensureLineInPane(pane, rsi30Ref, { color: 'rgba(14,203,129,0.6)', lineWidth: 1, lineStyle: LineStyle.Dashed, priceLineVisible: false, lastValueVisible: false, crosshairMarkerVisible: false });
+      rsiRef.current?.setData(toLineData(candles, rsiSeries(closes)));
+      const band = (v: number): LineData<UTCTimestamp>[] => [
+        { time: candles[0].time as UTCTimestamp, value: v },
+        { time: candles[candles.length - 1].time as UTCTimestamp, value: v },
+      ];
+      rsi70Ref.current?.setData(band(70));
+      rsi30Ref.current?.setData(band(30));
+    } else {
+      remove(rsiRef); remove(rsi70Ref); remove(rsi30Ref);
+      removePane(rsiPaneRef);
+    }
+
+    if (f.macd) {
+      const pane = ensurePane(macdPaneRef);
+      if (!macdHistRef.current) {
+        macdHistRef.current = pane.addSeries(HistogramSeries, { priceLineVisible: false, lastValueVisible: false });
+      }
+      ensureLineInPane(pane, macdLineRef, { color: '#5aa9e6', lineWidth: 1, priceLineVisible: false, lastValueVisible: false, crosshairMarkerVisible: false });
+      ensureLineInPane(pane, macdSigRef, { color: '#f0b90b', lineWidth: 1, priceLineVisible: false, lastValueVisible: false, crosshairMarkerVisible: false });
+      const { line, signal, hist } = macdSeries(closes);
+      macdLineRef.current?.setData(toLineData(candles, line));
+      macdSigRef.current?.setData(toLineData(candles, signal));
+      const histData: HistogramData<UTCTimestamp>[] = [];
+      for (let i = 0; i < candles.length; i++) {
+        if (hist[i] !== null) {
+          histData.push({
+            time: candles[i].time as UTCTimestamp,
+            value: hist[i] as number,
+            color: (hist[i] as number) >= 0 ? 'rgba(14,203,129,.5)' : 'rgba(246,70,93,.5)',
+          });
+        }
+      }
+      macdHistRef.current!.setData(histData);
+    } else {
+      remove(macdHistRef); remove(macdLineRef); remove(macdSigRef);
+      removePane(macdPaneRef);
+    }
+
+    applyMargins(f);
+  };
+
+  useEffect(() => {
+    recomputeIndicators();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [indicators]);
 
   // Vẽ 2 đường normalize % trên price scale 'compare' (bên trái, gốc = 100 tại
   // nến chung đầu tiên). Nến chính giữ nguyên giá thật ở scale phải.
@@ -172,10 +361,10 @@ export function ChartPanel() {
     const baseCmp = cmpByTime.get(common[0].time);
     if (!baseMain || !baseCmp) return;
 
-    const toLine = (pick: (c: Candle) => number, base: number): LineData<UTCTimestamp>[] =>
+    const toLineCmp = (pick: (c: Candle) => number, base: number): LineData<UTCTimestamp>[] =>
       common.map((c) => ({ time: c.time as UTCTimestamp, value: (pick(c) / base) * 100 }));
 
-    mainLineRef.current.setData(toLine((c) => c.close, baseMain));
+    mainLineRef.current.setData(toLineCmp((c) => c.close, baseMain));
     cmpLineRef.current.setData(
       common.map((c) => ({
         time: c.time as UTCTimestamp,
@@ -205,10 +394,12 @@ export function ChartPanel() {
     if (!bars || !vol || !chart) return;
 
     const setAll = (list: Candle[]) => {
+      candlesRef.current = list;
       bars.setData(list.map(toBar));
       vol.setData(list.map(toVol));
       chart.timeScale().fitContent();
       drawCompare(list);
+      recomputeIndicators();
     };
 
     setAll(currentCandles());
@@ -217,13 +408,18 @@ export function ChartPanel() {
     const offCandle = subscribeCandle((c) => {
       bars.update(toBar(c));
       vol.update(toVol(c));
+      const arr = candlesRef.current;
+      const last = arr[arr.length - 1];
+      if (last && last.time === c.time) arr[arr.length - 1] = c;
+      else if (!last || c.time > last.time) arr.push(c);
+      recomputeIndicators();
     });
 
     return () => {
       offSeed();
       offCandle();
     };
-    // drawCompare ổn định theo refs nên không cần vào deps
+    // drawCompare/recomputeIndicators ổn định theo refs nên không cần vào deps
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -264,6 +460,20 @@ export function ChartPanel() {
           </h2>
           <span className="chart-price">{fmtPrice(t?.last ?? 0)}</span>
           <span className={dirClass(t?.chg ?? 0)}>{fmtPct(t?.chg ?? 0)}</span>
+        </div>
+
+        <div className="ind-toggles" aria-label="Chỉ báo trên chart">
+          {IND_DEFS.map((d) => (
+            <button
+              key={d.key}
+              className={indicators[d.key] ? 'ind-chip active' : 'ind-chip'}
+              title={d.title}
+              aria-pressed={indicators[d.key]}
+              onClick={() => setIndicators((prev) => ({ ...prev, [d.key]: !prev[d.key] }))}
+            >
+              {d.label}
+            </button>
+          ))}
         </div>
 
         <div className="chart-compare">

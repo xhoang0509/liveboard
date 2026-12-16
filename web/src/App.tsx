@@ -5,7 +5,7 @@ import { ChartPanel } from './components/ChartPanel';
 import { OrderBook } from './components/OrderBook';
 import { TradeTape } from './components/TradeTape';
 import { OnchainPanel } from './components/OnchainPanel';
-import { AccumPanel } from './components/AccumPanel';
+import { VnPanel } from './components/VnPanel';
 import { MarketBreadth } from './components/MarketBreadth';
 import { CommandPalette } from './components/CommandPalette';
 import { AlertsEngine, AlertsPanel, beep } from './components/AlertsPanel';
@@ -32,14 +32,14 @@ import {
   startPump,
 } from './runtime';
 import { connect, type Connection } from './lib/socket';
-import { fetchBtcMetrics, fetchFlows, fetchKlines, fetchPerp, fetchReserves, fetchStableCoins } from './lib/api';
+import { fetchFlows, fetchKlines, fetchPerp, fetchReserves, fetchStableCoins, fetchVnBoard } from './lib/api';
 import type {
-  BtcMetrics,
   ChainHealth,
   ChainStats,
   Flow,
   Perp,
   Reserve,
+  VnBoard,
   StableMint,
   StableSupply,
   Ticker,
@@ -54,7 +54,7 @@ export default function App() {
   const connRef = useRef<Connection | null>(null);
 
   const parseView = (raw: string | null): View =>
-    raw === 'onchain' ? 'onchain' : raw === 'accum' ? 'accum' : 'market';
+    raw === 'onchain' ? 'onchain' : raw === 'stocks' ? 'stocks' : 'market';
   const [view, setView] = useState<View>(() =>
     parseView(new URLSearchParams(window.location.search).get('view')),
   );
@@ -66,7 +66,7 @@ export default function App() {
   const [flows, setFlows] = useState<Flow[]>([]);
   const [reserves, setReserves] = useState<Reserve[]>([]);
   const [perps, setPerps] = useState<Perp[]>([]);
-  const [btclt, setBtclt] = useState<BtcMetrics | null>(null);
+  const [vnBoard, setVnBoard] = useState<VnBoard | null>(null);
   const [themePref, setThemePref] = useState<ThemePref>(() => loadThemePref());
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [alertRules, setAlertRules] = useState<AlertRule[]>(() => loadAlerts());
@@ -199,7 +199,7 @@ export default function App() {
         ),
       onReserves: (list) => setReserves(list),
       onPerpList: (list) => setPerps(list),
-      onBtcList: (m) => setBtclt(m),
+      onVnBoard: (b) => setVnBoard(b),
       onStableList: (coins, list) => {
         setStable(Object.fromEntries(coins.map((c) => [c.symbol, c] as const)));
         setMints(list.slice(0, 40));
@@ -277,20 +277,21 @@ export default function App() {
     return onSystemThemeChange(() => applyTheme('system'));
   }, [themePref]);
 
-  // Tab Tích sản: poll metrics dài hạn (backend tính mỗi giờ, cache phía client 60s).
+
+  // Tab Cổ phiếu VN: WS vn.board là kênh chính; REST poll làm nền khi WS gián đoạn.
   useEffect(() => {
-    if (view !== 'accum') return;
+    if (view !== 'stocks') return;
     let stopped = false;
     const load = async () => {
       try {
-        const m = await fetchBtcMetrics();
-        if (!stopped && m) setBtclt(m);
+        const b = await fetchVnBoard();
+        if (!stopped && b) setVnBoard(b);
       } catch {
-        /* giữ dữ liệu cũ */
+        /* giữ board cũ */
       }
     };
     void load();
-    const id = window.setInterval(load, 60_000);
+    const id = window.setInterval(load, 15_000);
     return () => {
       stopped = true;
       window.clearInterval(id);
@@ -424,7 +425,7 @@ export default function App() {
         </main>
       ) : (
         <main className="main onchain-main">
-          <AccumPanel metrics={btclt} />
+          <VnPanel board={vnBoard} />
         </main>
       )}
     </div>

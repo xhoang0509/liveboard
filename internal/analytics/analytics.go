@@ -182,8 +182,10 @@ func (t *Tracker) Observe(b chain.Block) []Whale {
 	}
 
 	// Mempool snapshot không có txCount/volume của block: không đưa vào
-	// cửa sổ thống kê, tránh làm sai tx/s.
-	if b.TxCount > 0 {
+	// cửa sổ thống kê, tránh làm sai tx/s. Block quét thiếu trang
+	// (Incomplete, vd 429 sau retry) cũng bỏ qua mẫu volume/txCount để
+	// không làm bẩn baseline — whale lấy được vẫn xử lý ở dưới.
+	if b.TxCount > 0 && !b.Incomplete {
 		volUSD := b.VolumeNative * price
 		st.samples = append(st.samples, sample{ts: b.TS, txCount: b.TxCount, volUSD: volUSD})
 		st.trimSamples(now)

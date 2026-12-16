@@ -6,7 +6,9 @@ import (
 	"fmt"
 	"io"
 	"log"
+	"math/rand/v2"
 	"net/http"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -22,13 +24,38 @@ const (
 type BTC struct {
 	http  *http.Client
 	floor float64
+
+	baseURL string // mặc định esploraBase; test trỏ vào httptest server
+
+	// Rate limit dùng chung cho mọi request esplora (kể cả mempool +
+	// enrich dormant): ~2 req/s mặc định, tránh bị 429 khi page song song.
+	rateMu       sync.Mutex
+	rateNext     time.Time
+	rateInterval time.Duration
+	retryBase    time.Duration
 }
 
 func NewBTC() *BTC {
 	return &BTC{
-		http:  &http.Client{Timeout: 30 * time.Second},
-		floor: 250_000,
+		http:         &http.Client{Timeout: 30 * time.Second},
+		floor:        250_000,
+		rateInterval: 500 * time.Millisecond,
+		retryBase:    time.Second,
 	}
+}
+
+func (b *BTC) base() string {
+	if b.baseURL != "" {
+		return b.baseURL
+	}
+	return esploraBase
+}
+
+func shortHash(s string) string {
+	if len(s) > 12 {
+		return s[:12]
+	}
+	return s
 }
 
 func (b *BTC) Chain() string     { return "btc" }
@@ -75,7 +102,7 @@ func (b *BTC) Run(ctx context.Context) <-chan Block {
 			} else if hash != lastHash {
 				blk, err := b.ingest(ctx, hash)
 				if err != nil {
-					log.Printf("[chain/btc] block %s: %v", hash[:12], err)
+					log.Printf("[chain/btc] block %s: %v", shortHash(hash), err)
 				} else {
 					lastHash = hash
 					select {
@@ -192,6 +219,9 @@ func (b *BTC) ingest(ctx context.Context, hash string) (Block, error) {
 	close(jobs)
 
 	var wg sync.WaitGroup
+	var failMu sync.Mutex
+	failedPages := 0
+	var lastPageErr error
 	for w := 0; w < workers; w++ {
 		wg.Add(1)
 		go func() {
@@ -203,7 +233,12 @@ func (b *BTC) ingest(ctx context.Context, hash string) (Block, error) {
 				var txs []rawEsploraTx
 				path := fmt.Sprintf("/block/%s/txs/%d", hash, idx*pageSize)
 				if err := b.getJSON(ctx, path, &txs); err != nil {
-					log.Printf("[chain/btc] block %d trang %d: %v", hdr.Height, idx, err)
+					// Không log từng trang (429 hàng loạt sẽ spam log);
+					// đếm lại và báo cáo một lần sau khi xong block.
+					failMu.Lock()
+					failedPages++
+					lastPageErr = err
+					failMu.Unlock()
 					continue
 				}
 				pages[idx] = txs
@@ -213,6 +248,11 @@ func (b *BTC) ingest(ctx context.Context, hash string) (Block, error) {
 	wg.Wait()
 
 	blk := parseBTCBlock(hdr, pages)
+	if failedPages > 0 {
+		blk.Incomplete = true
+		log.Printf("[chain/btc] block %d THIẾU %d/%d trang sau retry (lỗi cuối: %v) — vẫn dùng whale lấy được, bỏ qua mẫu volume/txCount",
+			hdr.Height, failedPages, total, lastPageErr)
+	}
 	b.enrichDormant(ctx, &blk)
 	log.Printf("[chain/btc] block %d xong trong %s: %d tx, %.2f BTC adjusted",
 		hdr.Height, time.Since(started).Round(time.Second), blk.TxCount, blk.VolumeNative)
@@ -229,7 +269,11 @@ func parseBTCBlock(hdr rawBlock, pages [][]rawEsploraTx) Block {
 		TxCount: hdr.TxCount,
 	}
 
-	recipients := make(map[string]struct{}, hdr.TxCount)
+	capHint := hdr.TxCount
+	if capHint < 0 {
+		capHint = 0
+	}
+	recipients := make(map[string]struct{}, capHint)
 	var fees int64
 	for _, txs := range pages {
 		for _, tx := range txs {
@@ -358,38 +402,141 @@ func firstOutputAddr(tx rawEsploraTx) string {
 
 /* ------------------------------------------------------------------- http */
 
+// waitRate giữ nhịp request toàn cục để không bị esplora trả 429 khi nhiều
+// worker cùng page. Middleware đơn giản dạng "đặt chỗ" theo mốc thời gian.
+func (b *BTC) waitRate(ctx context.Context) error {
+	if b.rateInterval <= 0 {
+		return nil
+	}
+	b.rateMu.Lock()
+	now := time.Now()
+	if b.rateNext.Before(now) {
+		b.rateNext = now
+	}
+	wait := b.rateNext.Sub(now)
+	b.rateNext = b.rateNext.Add(b.rateInterval)
+	b.rateMu.Unlock()
+	if wait <= 0 {
+		return nil
+	}
+	t := time.NewTimer(wait)
+	defer t.Stop()
+	select {
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-t.C:
+		return nil
+	}
+}
+
+func parseRetryAfter(v string) time.Duration {
+	v = strings.TrimSpace(v)
+	if v == "" {
+		return 0
+	}
+	if secs, err := strconv.Atoi(v); err == nil {
+		if secs < 0 {
+			return 0
+		}
+		d := time.Duration(secs) * time.Second
+		if d > 60*time.Second {
+			d = 60 * time.Second
+		}
+		return d
+	}
+	if t, err := http.ParseTime(v); err == nil {
+		d := time.Until(t)
+		if d < 0 {
+			return 0
+		}
+		if d > 60*time.Second {
+			d = 60 * time.Second
+		}
+		return d
+	}
+	return 0
+}
+
 func (b *BTC) tipHash(ctx context.Context) (string, error) {
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, esploraBase+"/blocks/tip/hash", nil)
-	if err != nil {
-		return "", err
-	}
-	resp, err := b.http.Do(req)
-	if err != nil {
-		return "", err
-	}
-	defer resp.Body.Close()
-	if resp.StatusCode != 200 {
-		return "", fmt.Errorf("tip http %d", resp.StatusCode)
-	}
-	raw, err := io.ReadAll(io.LimitReader(resp.Body, 128))
+	raw, err := b.fetchBytes(ctx, "/blocks/tip/hash")
 	if err != nil {
 		return "", err
 	}
 	return strings.TrimSpace(string(raw)), nil
 }
 
+const maxAttempts = 6
+
+// fetchBytes là lõi HTTP có retry dùng chung cho getJSON và tipHash:
+// backoff mũ + jitter khi bị 429/5xx/lỗi mạng/timeout, tôn trọng
+// Retry-After. Hết lượt thử thì trả error — không panic, không chết tiến
+// trình; vòng lặp phía trên sẽ thử lại ở chu kỳ sau.
+func (b *BTC) fetchBytes(ctx context.Context, path string) ([]byte, error) {
+	var lastErr error
+	var retryAfter time.Duration
+	for attempt := 0; attempt < maxAttempts; attempt++ {
+		if attempt > 0 {
+			backoff := b.retryBase << (attempt - 1)
+			if backoff > 30*time.Second {
+				backoff = 30 * time.Second
+			}
+			if retryAfter > backoff {
+				backoff = retryAfter
+			}
+			backoff += time.Duration(rand.IntN(250)) * time.Millisecond
+			retryAfter = 0
+			t := time.NewTimer(backoff)
+			select {
+			case <-ctx.Done():
+				t.Stop()
+				return nil, ctx.Err()
+			case <-t.C:
+			}
+		}
+		if err := b.waitRate(ctx); err != nil {
+			return nil, err
+		}
+		req, err := http.NewRequestWithContext(ctx, http.MethodGet, b.base()+path, nil)
+		if err != nil {
+			return nil, err
+		}
+		resp, err := b.http.Do(req)
+		if err != nil {
+			if ctx.Err() != nil {
+				return nil, ctx.Err()
+			}
+			lastErr = err
+			continue
+		}
+		if resp.StatusCode == http.StatusTooManyRequests || resp.StatusCode >= 500 {
+			retryAfter = parseRetryAfter(resp.Header.Get("Retry-After"))
+			lastErr = fmt.Errorf("http %d", resp.StatusCode)
+			_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 4096))
+			resp.Body.Close()
+			continue
+		}
+		if resp.StatusCode != 200 {
+			resp.Body.Close()
+			return nil, fmt.Errorf("http %d", resp.StatusCode)
+		}
+		body, err := io.ReadAll(io.LimitReader(resp.Body, 8<<20))
+		resp.Body.Close()
+		if err != nil {
+			lastErr = err
+			continue
+		}
+		return body, nil
+	}
+	return nil, fmt.Errorf("%s thất bại sau %d lần thử: %w", path, maxAttempts, lastErr)
+}
+
 func (b *BTC) getJSON(ctx context.Context, path string, out any) error {
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, esploraBase+path, nil)
+	body, err := b.fetchBytes(ctx, path)
 	if err != nil {
 		return err
 	}
-	resp, err := b.http.Do(req)
-	if err != nil {
-		return err
+	if err := json.Unmarshal(body, out); err != nil {
+		return fmt.Errorf("decode %s: %w", path, err)
 	}
-	defer resp.Body.Close()
-	if resp.StatusCode != 200 {
-		return fmt.Errorf("http %d", resp.StatusCode)
-	}
-	return json.NewDecoder(resp.Body).Decode(out)
+	return nil
 }

@@ -30,6 +30,7 @@ import (
 	"liveboard/internal/reserve"
 	"liveboard/internal/stablecoin"
 	"liveboard/internal/storage"
+	"liveboard/internal/vnstock"
 )
 
 type Config struct {
@@ -52,6 +53,8 @@ type Server struct {
 	gen   *mock.Generator
 	oc    *onchain.Service
 	db    *storage.Store
+	vn    *vnstock.Tracker
+	vnCli *vnstock.Client
 	upgr  websocket.Upgrader
 
 	statusMu sync.RWMutex
@@ -128,6 +131,11 @@ func (s *Server) Run(ctx context.Context) error {
 	mux.HandleFunc("/api/onchain/perp", s.handleOnchainPerp)
 	mux.HandleFunc("/api/onchain/btc-metrics", s.handleBtcMetrics)
 	mux.HandleFunc("/api/onchain/btc-metrics/history", s.handleBtcHistory)
+	mux.HandleFunc("/api/vn/board", s.handleVnBoard)
+	mux.HandleFunc("/api/vn/bars", s.handleVnBars)
+	mux.HandleFunc("/api/vn/search", s.handleVnSearch)
+	mux.HandleFunc("/api/vn/quote", s.handleVnQuote)
+	mux.HandleFunc("/api/vn/profile", s.handleVnProfile)
 	mux.HandleFunc("/", s.handleStatic)
 
 	srv := &http.Server{
@@ -154,6 +162,9 @@ func (s *Server) Run(ctx context.Context) error {
 
 	if s.cfg.Onchain && !s.cfg.Mock {
 		s.startOnchain(ctx)
+	}
+	if !s.cfg.Mock {
+		s.startVnStock(ctx)
 	}
 
 	errCh := make(chan error, 1)
@@ -505,6 +516,123 @@ func (s *Server) handleOnchainPerp(w http.ResponseWriter, _ *http.Request) {
 	})
 }
 
+func (s *Server) startVnStock(ctx context.Context) {
+	s.vnCli = vnstock.NewClient()
+	trk := vnstock.NewTracker(s.vnCli)
+	trk.OnUpdate = func(b *vnstock.Board) {
+		if msgBytes, err := msg("vn.board", b); err == nil {
+			s.hub.Broadcast(msgBytes)
+		}
+	}
+	s.vn = trk
+	trk.Start(ctx)
+	log.Printf("[vnstock] bật: %d mã VN30 + chỉ số qua VNDirect dchart", len(vnstock.VN30Symbols))
+}
+
+func (s *Server) handleVnBoard(w http.ResponseWriter, _ *http.Request) {
+	if s.vn == nil || s.vn.Board() == nil {
+		writeJSON(w, map[string]any{"enabled": false})
+		return
+	}
+	writeJSON(w, map[string]any{"enabled": true, "board": s.vn.Board(), "health": s.vn.Health()})
+}
+
+func (s *Server) handleVnSearch(w http.ResponseWriter, r *http.Request) {
+	q := vnstock.CleanSymbol(r.URL.Query().Get("q"))
+	if len(q) > 30 {
+		q = q[:30]
+	}
+	if q == "" {
+		writeJSON(w, map[string]any{"enabled": true, "results": []any{}})
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 15*time.Second)
+	defer cancel()
+	results, err := vnstock.NewClient().Search(ctx, q)
+	if err != nil {
+		writeJSON(w, map[string]any{"enabled": true, "results": []any{}, "error": err.Error()})
+		return
+	}
+	writeJSON(w, map[string]any{"enabled": true, "results": results})
+}
+
+func (s *Server) handleVnQuote(w http.ResponseWriter, r *http.Request) {
+	sym := vnstock.CleanSymbol(r.URL.Query().Get("symbol"))
+	if sym == "" {
+		writeJSON(w, map[string]any{"enabled": false})
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 15*time.Second)
+	defer cancel()
+	row, ok, err := vnstock.NewClient().Quote(ctx, sym)
+	if err != nil || !ok {
+		writeJSON(w, map[string]any{"enabled": true, "row": nil})
+		return
+	}
+	writeJSON(w, map[string]any{"enabled": true, "row": row})
+}
+
+func (s *Server) handleVnProfile(w http.ResponseWriter, r *http.Request) {
+	sym := vnstock.CleanSymbol(r.URL.Query().Get("symbol"))
+	if sym == "" {
+		writeJSON(w, map[string]any{"enabled": false})
+		return
+	}
+	client := s.vnCli
+	if client == nil {
+		client = vnstock.NewClient()
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 25*time.Second)
+	defer cancel()
+	prof, err := client.FetchProfile(ctx, sym)
+	if err != nil {
+		writeJSON(w, map[string]any{"enabled": true, "profile": nil, "error": err.Error()})
+		return
+	}
+	writeJSON(w, map[string]any{"enabled": true, "profile": prof})
+}
+
+func (s *Server) handleVnBars(w http.ResponseWriter, r *http.Request) {
+	if s.vn == nil {
+		writeJSON(w, map[string]any{"enabled": false, "bars": []any{}})
+		return
+	}
+	sym := vnstock.CleanSymbol(r.URL.Query().Get("symbol"))
+	if sym == "" {
+		writeJSON(w, map[string]any{"enabled": false, "bars": []any{}, "error": "thiếu symbol"})
+		return
+	}
+	res := r.URL.Query().Get("resolution")
+	switch res {
+	case "60", "15", "5", "1":
+	default:
+		res = "D"
+	}
+	now := time.Now()
+	var from time.Time
+	if res == "D" {
+		from = now.AddDate(0, 0, -400)
+	} else {
+		from = now.AddDate(0, 0, -3)
+	}
+	client := s.vnCli
+	if client == nil {
+		client = vnstock.NewClient()
+	}
+	bars, err := client.FetchBars(r.Context(), sym, res, from, now.AddDate(0, 0, 1))
+	if err != nil {
+		writeJSON(w, map[string]any{"enabled": true, "bars": []any{}, "error": err.Error()})
+		return
+	}
+	out := make([]map[string]any, 0, len(bars))
+	for _, b := range bars {
+		out = append(out, map[string]any{
+			"ts": b.TS * 1000, "open": b.Open, "high": b.High, "low": b.Low, "close": b.Close, "volume": b.Volume,
+		})
+	}
+	writeJSON(w, map[string]any{"enabled": true, "symbol": sym, "resolution": res, "bars": out})
+}
+
 func (s *Server) handleBtcMetrics(w http.ResponseWriter, _ *http.Request) {
 	if s.oc == nil || s.oc.BTCMetrics() == nil {
 		writeJSON(w, map[string]any{"enabled": false})
@@ -595,6 +723,12 @@ func (s *Server) handleWS(w http.ResponseWriter, r *http.Request) {
 		if b, err := msg("whale.list", map[string]any{"whales": trk.RecentWhales(0, 40)}); err == nil {
 			_ = conn.SetWriteDeadline(time.Now().Add(10 * time.Second))
 			_ = conn.WriteMessage(websocket.TextMessage, b)
+		}
+		if s.vn != nil && s.vn.Board() != nil {
+			if b, err := msg("vn.board", s.vn.Board()); err == nil {
+				_ = conn.SetWriteDeadline(time.Now().Add(10 * time.Second))
+				_ = conn.WriteMessage(websocket.TextMessage, b)
+			}
 		}
 		if lt := s.oc.BTCMetrics(); lt != nil {
 			if b, err := msg("btclt.list", map[string]any{"metrics": lt.Current()}); err == nil {

@@ -1,4 +1,4 @@
-import type { BtcMetrics, Candle, Flow, Perp, Reserve, StableMint, StableSupply } from './types';
+import type { BtcMetrics, Candle, Flow, Perp, Reserve, StableMint, StableSupply, VnBar, VnBoard, VnProfile, VnRow, VnSearchResult } from './types';
 
 export async function fetchKlines(symbol: string, interval: string, limit = 400): Promise<Candle[]> {
   const qs = new URLSearchParams({ symbol, interval, limit: String(limit) });
@@ -46,4 +46,43 @@ export async function fetchBtcMetrics(): Promise<BtcMetrics | null> {
   if (!res.ok) throw new Error(`HTTP ${res.status}`);
   const body = (await res.json()) as { enabled?: boolean; metrics?: BtcMetrics | null };
   return body.enabled ? (body.metrics ?? null) : null;
+}
+
+export async function fetchVnBoard(): Promise<VnBoard | null> {
+  const res = await fetch('/api/vn/board', { signal: AbortSignal.timeout(15_000) });
+  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+  const body = (await res.json()) as { enabled?: boolean; board?: VnBoard | null };
+  return body.enabled ? (body.board ?? null) : null;
+}
+
+export async function fetchVnBars(symbol: string, resolution = 'D'): Promise<VnBar[]> {
+  const qs = new URLSearchParams({ symbol, resolution });
+  const res = await fetch(`/api/vn/bars?${qs.toString()}`, { signal: AbortSignal.timeout(20_000) });
+  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+  const body = (await res.json()) as { bars?: VnBar[] };
+  return body.bars ?? [];
+}
+
+export async function searchVn(q: string): Promise<VnSearchResult[]> {
+  const qs = new URLSearchParams({ q });
+  const res = await fetch(`/api/vn/search?${qs.toString()}`, { signal: AbortSignal.timeout(15_000) });
+  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+  const body = (await res.json()) as { results?: VnSearchResult[] };
+  return body.results ?? [];
+}
+
+export async function fetchVnQuote(symbol: string): Promise<VnRow | null> {
+  const qs = new URLSearchParams({ symbol });
+  const res = await fetch(`/api/vn/quote?${qs.toString()}`, { signal: AbortSignal.timeout(15_000) });
+  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+  const body = (await res.json()) as { row?: VnRow | null };
+  return body.row ?? null;
+}
+
+export async function fetchVnProfile(symbol: string): Promise<VnProfile | null> {
+  const qs = new URLSearchParams({ symbol });
+  const res = await fetch(`/api/vn/profile?${qs.toString()}`, { signal: AbortSignal.timeout(30_000) });
+  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+  const body = (await res.json()) as { profile?: VnProfile | null };
+  return body.profile ?? null;
 }

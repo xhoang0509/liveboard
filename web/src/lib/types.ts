@@ -183,6 +183,62 @@ export interface BtcMetrics {
   series: BtcSeriesPoint[];
 }
 
+export interface VnRow {
+  symbol: string;
+  close: number;
+  prevClose: number;
+  changePct: number;
+  volume: number;
+  ts: number;
+}
+
+export interface VnBoard {
+  ts: number;
+  session: string;
+  indices: VnRow[];
+  stocks: VnRow[];
+  health?: string;
+}
+
+export interface VnBar {
+  ts: number;
+  open: number;
+  high: number;
+  low: number;
+  close: number;
+  volume: number;
+}
+
+export interface VnSearchResult {
+  symbol: string;
+  description: string;
+  exchange: string;
+  type: string;
+}
+
+export interface VnProfile {
+  symbol: string;
+  pe?: number;
+  pb?: number;
+  ps?: number;
+  eps?: number;
+  bvps?: number;
+  dividend?: number;
+  beta?: number;
+  marketCapBillion?: number;
+  max52W?: number;
+  min52W?: number;
+  foreignOwnedPct?: number;
+  foreignRoomPct?: number;
+  outstandingBuy?: number;
+  outstandingSell?: number;
+  foreignBuyVolume?: number;
+  refPrice?: number;
+  ceilingPrice?: number;
+  floorPrice?: number;
+  updated?: string;
+}
+
 export interface ChainHealth {  chain: string;
   symbol: string;
   status: 'live' | 'stale' | 'down' | 'connecting';
