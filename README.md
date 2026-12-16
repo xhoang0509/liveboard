@@ -31,6 +31,17 @@ make run-mock   # như run nhưng dữ liệu giả
 
 Mở http://localhost:5173 (dev) hoặc http://localhost:8080 (sau `make run`).
 
+## Deploy
+
+Repo có sẵn Dockerfile 1 container (Vite build + Go relay) và GitHub Actions build
+image đa kiến trúc lên GHCR. Hai đường deploy free:
+
+- **Render** — `render.yaml`, URL `*.onrender.com`, sleep sau ~15' không traffic.
+- **Oracle Cloud Always Free** — `deploy/oracle/`, chạy 24/7, domain riêng qua Caddy.
+
+Chi tiết + secrets: [`docs/deploy.md`](docs/deploy.md).
+
+
 ## Nguồn dữ liệu
 
 Relay tự dò nguồn lúc khởi động (`-exchange auto`, mặc định) và chọn nguồn

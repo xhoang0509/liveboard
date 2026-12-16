@@ -1,0 +1,15 @@
+# DOMAIN lấy từ biến môi trường (file .env), ví dụ liveboard.duckdns.org
+{$DOMAIN:localhost} {
+	encode zstd gzip
+
+	# WS + HTTP đều đi qua đây; Caddy tự xử lý Upgrade.
+	reverse_proxy liveboard:8080 {
+		transport http {
+			read_timeout 0
+		}
+	}
+
+	header {
+		-Server
+	}
+}

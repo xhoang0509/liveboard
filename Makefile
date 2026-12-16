@@ -4,7 +4,7 @@ BIN   := bin/liveboard
 WEB   := web
 NPM   := $(shell command -v npm)
 
-.PHONY: help dev dev-mock dev-chain dev-chain-replay build web deps run run-mock fmt vet test tidy clean backlog
+.PHONY: help dev dev-mock dev-chain dev-chain-replay build web deps run run-mock fmt vet test tidy clean backlog image image-run
 
 help:
 	@echo "make dev              # Go relay (air hot-reload) + Vite HMR (:5173) — giá thật + on-chain (NOAIR=1 để tắt air)"
@@ -15,6 +15,8 @@ help:
 	@echo "make run              # build rồi chạy, serve luôn frontend ở :8080"
 	@echo "make run-mock         # như run nhưng dùng dữ liệu giả"
 	@echo "make web              # chỉ build frontend"
+	@echo "make image            # docker build image liveboard (dùng cho deploy)"
+	@echo "make image-run        # build + chạy image ở :8080"
 	@echo "make backlog     # node scripts/check-backlog.mjs --verify (đối chiếu roadmap với code)"
 	@echo "make fmt vet test tidy clean"
 
@@ -67,3 +69,9 @@ backlog:
 
 clean:
 	rm -rf bin $(WEB)/dist
+
+image:
+	docker build -t liveboard .
+
+image-run: image
+	docker run --rm -p 8080:8080 -v "$(CURDIR)/data:/app/data" liveboard

@@ -1,0 +1,11 @@
+.git
+.github
+bin
+tmp
+data
+docs
+web/node_modules
+web/dist
+.DS_Store
+*.log
+build-errors.log

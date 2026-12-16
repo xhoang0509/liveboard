@@ -1,0 +1,23 @@
+# Render blueprint — free Web Service, runtime Docker (build từ Dockerfile ở repo).
+# Dùng: New → Blueprint → chọn repo này. Sau đó bật Deploy Hook và thêm secret
+# RENDER_DEPLOY_HOOK_URL để GitHub Actions chủ động kích hoạt deploy.
+services:
+  - type: web
+    name: liveboard
+    runtime: docker
+    plan: free
+    region: singapore # châu Á: binance/bybit dễ sống hơn US
+    dockerfilePath: ./Dockerfile
+    healthCheckPath: /api/health
+    autoDeploy: true
+    envVars:
+      - key: EXCHANGE
+        value: auto
+      - key: ONCHAIN
+        value: "1"
+      - key: TZ
+        value: Asia/Ho_Chi_Minh
+      # Free plan không có disk bền: SQLite nằm trong container, mất khi redeploy.
+      # Muốn tắt hẳn persistence thì đặt DB_PATH rỗng.
+      - key: DB_PATH
+        value: /app/data/liveboard.db

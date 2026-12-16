@@ -1,0 +1,47 @@
+# LiveBoard trên Oracle Cloud Always Free (Ampere A1, arm64) — chạy 24/7, không sleep.
+#
+#   IMAGE=ghcr.io/xhoang0509/liveboard:latest docker compose up -d
+#
+# Caddy lo HTTPS + WebSocket (reverse_proxy tự nâng cấp WS), LiveBoard chạy nội bộ.
+services:
+  liveboard:
+    image: ${IMAGE:-ghcr.io/xhoang0509/liveboard:latest}
+    container_name: liveboard
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      PORT: "8080"
+    ports:
+      - "127.0.0.1:8080:8080" # chỉ Caddy nói chuyện được với relay
+    volumes:
+      - ./data:/app/data # SQLite sống qua các lần deploy
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8080/api/health"]
+      interval: 30s
+      timeout: 5s
+      start_period: 40s
+      retries: 3
+    logging:
+      driver: json-file
+      options:
+        max-size: 10m
+        max-file: "3"
+
+  caddy:
+    image: caddy:2-alpine
+    container_name: liveboard-caddy
+    restart: unless-stopped
+    depends_on:
+      - liveboard
+    env_file: .env
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+
+volumes:
+  caddy_data:
+  caddy_config:

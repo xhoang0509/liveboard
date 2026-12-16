@@ -1,0 +1,113 @@
+name: docker
+
+# Build image đa kiến trúc (amd64 cho Render/Cloud Run, arm64 cho Oracle A1 free),
+# đẩy lên GHCR rồi kích hoạt deploy.
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: docker-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  # amd64: Render, Cloud Run. arm64: Oracle Cloud Always Free (Ampere A1).
+  PLATFORMS: linux/amd64,linux/arm64
+
+jobs:
+  build:
+    name: build ${{ github.ref_name }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    outputs:
+      image: ${{ steps.img.outputs.name }}
+    steps:
+      - uses: actions/checkout@v4
+
+      # GHCR bắt buộc tên lowercase
+      - name: image name
+        id: img
+        run: echo "name=ghcr.io/${GITHUB_REPOSITORY,,}" >> "$GITHUB_OUTPUT"
+
+      - uses: docker/setup-qemu-action@v3
+      - uses: docker/setup-buildx-action@v3
+
+      - name: login ghcr
+        if: github.event_name != 'pull_request'
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: tags
+        id: meta
+        uses: docker/metadata-action@v5
+        with:
+          images: ${{ steps.img.outputs.name }}
+          tags: |
+            type=raw,value=latest,enable={{is_default_branch}}
+            type=sha,format=short,prefix=sha-
+            type=semver,pattern={{version}}
+            type=semver,pattern={{major}}.{{minor}}
+
+      - name: build + push
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: ./Dockerfile
+          platforms: ${{ env.PLATFORMS }}
+          push: ${{ github.event_name != 'pull_request' }}
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+  # Render free web service: bật "Deploy Hook" trong Settings, lưu URL vào secret
+  # RENDER_DEPLOY_HOOK_URL. Không có secret thì job này chỉ nhắc rồi thoát.
+  deploy-render:
+    name: deploy → render
+    needs: build
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - name: trigger deploy hook
+        env:
+          HOOK: ${{ secrets.RENDER_DEPLOY_HOOK_URL }}
+        run: |
+          if [ -z "$HOOK" ]; then
+            echo "Bỏ qua: chưa đặt secret RENDER_DEPLOY_HOOK_URL."
+            echo "Render -> service -> Settings -> Deploy Hook, rồi thêm secret trong repo."
+            exit 0
+          fi
+          curl -fsS -X POST "$HOOK" > /dev/null
+          echo "Đã kích hoạt deploy trên Render."
+
+  # Oracle VM: pull image mới qua SSH. Cần 3 secret: VM_HOST, VM_USER, VM_SSH_KEY.
+  deploy-oracle:
+    name: deploy → oracle vm
+    needs: build
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - name: pull + restart qua ssh
+        env:
+          HOST: ${{ secrets.VM_HOST }}
+          USER_: ${{ secrets.VM_USER }}
+          KEY: ${{ secrets.VM_SSH_KEY }}
+          IMAGE: ${{ needs.build.outputs.image }}
+        run: |
+          if [ -z "$HOST" ] || [ -z "$KEY" ]; then
+            echo "Bỏ qua: chưa cấu hình VM_HOST / VM_USER / VM_SSH_KEY."
+            exit 0
+          fi
+          mkdir -p ~/.ssh && printf '%s\n' "$KEY" > ~/.ssh/id_deploy
+          chmod 600 ~/.ssh/id_deploy
+          ssh-keyscan -H "$HOST" >> ~/.ssh/known_hosts 2>/dev/null
+          ssh -i ~/.ssh/id_deploy "${USER_:-ubuntu}@$HOST" \
+            "cd ~/liveboard && IMAGE=$IMAGE docker compose pull liveboard && IMAGE=$IMAGE docker compose up -d liveboard"
