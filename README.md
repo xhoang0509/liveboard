@@ -1,5 +1,8 @@
 # LiveBoard
 
+**Live:** https://liveboard-8hyn.onrender.com/ — free Render plan sleeps after ~15 min idle,
+so the first load can take ~30s.
+
 Realtime crypto dashboard: a **Go relay** owns the exchange connections, and **React + Vite**
 only ever talks to the relay.
 
