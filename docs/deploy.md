@@ -1,60 +1,60 @@
-# Triển khai LiveBoard
+# Deploying LiveBoard
 
-Hai đường deploy, **dùng chung một image** `ghcr.io/xhoang0509/liveboard` do GitHub
-Actions build:
+Two deployment paths, **sharing one image** `ghcr.io/xhoang0509/liveboard` built by
+GitHub Actions:
 
-| Đường | Free? | 24/7? | Domain | Dùng khi |
+| Path | Free? | 24/7? | Domain | Use when |
 |---|---|---|---|---|
-| **Render** (Docker, free plan) | ✅ | ❌ sleep sau ~15' không traffic | `*.onrender.com` | Muốn có URL công khai trong 5 phút |
-| **Oracle Always Free** (Ampere A1) | ✅ vĩnh viễn | ✅ | domain riêng (DuckDNS/is-a.dev) | Muốn relay chạy liên tục, có SQLite bền |
+| **Render** (Docker, free plan) | ✅ | ❌ sleeps after ~15 min idle | `*.onrender.com` | You want a public URL in 5 minutes |
+| **Oracle Always Free** (Ampere A1) | ✅ forever | ✅ | your own domain (DuckDNS/is-a.dev) | You want the relay to run continuously with durable SQLite |
 
-Image bắt buộc **1 container**: Go relay serve luôn `web/dist` ở cùng port, frontend
-gọi `/api` + `/ws` bằng đường dẫn tương đối nên không cần cấu hình base URL.
+The image is deliberately **a single container**: the Go relay also serves `web/dist`
+on the same port, and the frontend calls `/api` and `/ws` with relative paths, so there
+is no base URL to configure.
 
-## Biến môi trường
+## Environment variables
 
-Container đọc các biến sau (xem [`docker/entrypoint.sh`](../docker/entrypoint.sh)):
+The container reads (see [`docker/entrypoint.sh`](../docker/entrypoint.sh)):
 
-| Biến | Mặc định | Ý nghĩa |
+| Variable | Default | Meaning |
 |---|---|---|
-| `PORT` | `8080` | Render tự inject |
-| `DB_PATH` | `/app/data/liveboard.db` | đặt rỗng `""` để tắt SQLite |
+| `PORT` | `8080` | injected by Render |
+| `DB_PATH` | `/app/data/liveboard.db` | set to `""` to disable SQLite |
 | `EXCHANGE` | `auto` | `auto` / `binance` / `bybit` / `bybit-ge` / `bybit-kz` / `bybit-nl` |
-| `ONCHAIN` | `1` | `0` để tắt ingest on-chain (nhẹ RAM/CPU hơn) |
-| `MOCK` | `0` | `1` = dữ liệu giả, không cần mạng |
+| `ONCHAIN` | `1` | `0` disables on-chain ingestion (lighter on RAM/CPU) |
+| `MOCK` | `0` | `1` = fake data, no network needed |
 
 ## GitHub Actions
 
 - `.github/workflows/ci.yml` — `go vet`, `go test ./...`, `npm ci && npm run build`.
-- `.github/workflows/docker.yml` — build đa kiến trúc (`linux/amd64` + `linux/arm64`,
-  arm64 cho Oracle A1), push GHCR với tag `latest` / `sha-xxxxxxx` / `vX.Y.Z`,
-  rồi kích hoạt deploy (nếu đã cấu hình secret).
+- `.github/workflows/docker.yml` — multi-arch build (`linux/amd64` + `linux/arm64`,
+  arm64 for Oracle A1), push to GHCR with `latest` / `sha-xxxxxxx` / `vX.Y.Z` tags,
+  then trigger deployment (when the secrets are configured).
 
-### Luồng làm việc: chỉ merge qua PR, không push thẳng `main`
+### Working flow: merge through PRs, never push to `main`
 
-`main` được bảo vệ (branch protection): không push trực tiếp, không force push,
-phải qua PR và checks xanh.
+`main` is protected: no direct pushes, no force pushes, PR + green checks required.
 
 ```
-git switch -c feat/ten-viec
-git commit -am "feat: ..."
-git push -u origin feat/ten-viec
+git switch -c feat/some-work
+git commit -m "feat: ..."
+git push -u origin feat/some-work
 gh pr create --base main --fill
-#  checks: go vet + test / frontend typecheck + build / docker build (amd64, không push)
+#  checks: go vet + test / frontend typecheck + build / docker build (amd64, no push)
 gh pr merge --squash --delete-branch
-#  merge xong -> push vào main -> build amd64+arm64 -> push GHCR -> deploy
+#  after merge -> push to main -> amd64+arm64 build -> push GHCR -> deploy
 ```
 
-| Sự kiện | Build | Push GHCR | Deploy |
+| Event | Build | Push GHCR | Deploy |
 |---|---|---|---|
-| Mở/cập nhật PR vào `main` | amd64 (kiểm Dockerfile) | ❌ | ❌ |
-| PR được merge vào `main` | amd64 + arm64 | ✅ `latest`, `sha-…` | ✅ (nếu có secret) |
-| Push tag `v1.2.3` | amd64 + arm64 | ✅ `1.2.3`, `1.2` | ❌ |
+| PR opened/updated against `main` | amd64 (validates the Dockerfile) | ❌ | ❌ |
+| PR merged into `main` | amd64 + arm64 | ✅ `latest`, `sha-…` | ✅ (if secrets exist) |
+| Tag `v1.2.3` pushed | amd64 + arm64 | ✅ `1.2.3`, `1.2` | ❌ |
 
-Lợi ích: mọi thay đổi đều có diff + review + check trước khi lên production, revert
-bằng một commit merge mới thay vì `reset` lịch sử `main`.
+Every change gets a diff, review and checks before reaching production, and a bad
+release is reverted with a new commit instead of rewriting `main`'s history.
 
-Bật/tắt lại protection bằng CLI:
+Re-apply protection with the CLI:
 
 ```bash
 gh api -X PUT repos/xhoang0509/liveboard/branches/main/protection \
@@ -69,51 +69,57 @@ gh api -X PUT repos/xhoang0509/liveboard/branches/main/protection \
   -F 'allow_deletions=false'
 ```
 
-Chạy đúng một lần: **Settings → Actions → General → Workflow permissions** để
-`Read and write permissions` (cần cho `GITHUB_TOKEN` push package).
+Required job names must stay stable — `docker build` is deliberately not
+interpolated with the ref, otherwise the required check can never match.
+
+One-time setup: **Settings → Actions → General → Workflow permissions** →
+`Read and write permissions` (needed so `GITHUB_TOKEN` can push packages).
 
 ### Secrets
 
-| Secret | Dùng cho | Cách lấy |
+| Secret | Used by | Where to get it |
 |---|---|---|
-| `RENDER_DEPLOY_HOOK_URL` | deploy Render | Render → service → **Settings → Deploy Hook** |
-| `VM_HOST` | deploy Oracle | IP công khai của VM |
-| `VM_USER` | deploy Oracle | `ubuntu` |
-| `VM_SSH_KEY` | deploy Oracle | private key (dạng OpenSSH) được phép SSH vào VM |
+| `RENDER_DEPLOY_HOOK_URL` | Render deploy | Render → service → **Settings → Deploy Hook** |
+| `VM_HOST` | Oracle deploy | the VM's public IP |
+| `VM_USER` | Oracle deploy | `ubuntu` |
+| `VM_SSH_KEY` | Oracle deploy | OpenSSH private key allowed to SSH into the VM |
 
-Thiếu secret nào thì job tương ứng chỉ in nhắc rồi thoát — pipeline vẫn xanh.
+A missing secret only makes that job print a reminder and exit — the pipeline stays green.
 
-## 1. Render (nhanh, free)
+## 1. Render (fast, free)
 
 ```bash
-# image phải public để Render/Oracle pull được
+# the package must be public so Render/Oracle can pull it
 # GitHub → Packages → liveboard → Package settings → Change visibility → Public
 ```
 
-1. Render → **New → Blueprint** → chọn repo này (`render.yaml` đã có sẵn:
-   Docker, `plan: free`, `region: singapore`, health check `/api/health`).
-   Render **tự build từ Dockerfile** mỗi lần push `main`; image GHCR là để dùng cho
-   Oracle hoặc chạy tay.
-2. (Tuỳ chọn) Muốn Actions chủ động kích hoạt deploy: **Settings → Deploy Hook** →
-   copy URL → GitHub repo → **Settings → Secrets and variables → Actions** → thêm
+1. Render → **New → Blueprint** → pick this repo (`render.yaml` already sets Docker,
+   `plan: free`, `region: singapore`, health check `/api/health`).
+   Render **builds from the Dockerfile** on every push to `main`; the GHCR image is
+   for Oracle or manual runs.
+2. (Optional) To let Actions trigger deployments: **Settings → Deploy Hook** → copy the
+   URL → GitHub repo → **Settings → Secrets and variables → Actions** → add
    `RENDER_DEPLOY_HOOK_URL`.
-3. Push lên `main` → Actions chạy test → build image → Render deploy.
+3. Push to `main` → Actions runs tests → builds the image → Render deploys.
 
-Lưu ý của free plan:
+Free plan caveats:
 
-- Sleep sau ~15 phút không có traffic, request đầu tiên chậm ~50s.
-- Không có disk bền: `data/liveboard.db` mất sau mỗi lần deploy. SQLite ở đây chỉ là
-  cache (nến 1d/1w + history indicator), để nguyên cũng được; muốn tắt hẳn thì đặt
-  `DB_PATH` rỗng.
-- Chọn region **singapore**: `binance.com`/`bybit.com` hay bị chặn ở US.
+- Sleeps after ~15 minutes without traffic; the first request takes ~50s.
+- No persistent disk: `data/liveboard.db` is lost on every deploy. SQLite here is only
+  a cache (1d/1w candles + indicator history), so it is fine to leave as is; set
+  `DB_PATH` empty to disable it entirely.
+- Pick region **singapore**: `binance.com` / `bybit.com` are often blocked from US IPs.
 
 ## 2. Oracle Cloud Always Free (24/7)
 
-1. Tạo VM: **Ampere A1 (arm64)**, Ubuntu 22.04+, 1 OCPU / 6GB là dư (free 4 OCPU/24GB).
-2. Console → **Networking → VCN → Security Lists → Default** → thêm Ingress:
-   TCP `80` và `443` từ `0.0.0.0/0` (Oracle chặn sẵn ở đây, không chỉ iptables).
-3. Domain free: DuckDNS (`liveboard.duckdns.org`) hoặc `is-a.dev`, trỏ A record về IP VM.
-4. SSH vào VM:
+1. Create a VM: **Ampere A1 (arm64)**, Ubuntu 22.04+, 1 OCPU / 6 GB is plenty
+   (the free allowance is 4 OCPU / 24 GB).
+2. Console → **Networking → VCN → Security Lists → Default** → add Ingress rules:
+   TCP `80` and `443` from `0.0.0.0/0` (Oracle blocks these by default; opening
+   iptables alone is not enough).
+3. Free domain: DuckDNS (`liveboard.duckdns.org`) or `is-a.dev`, pointing an A record
+   at the VM IP.
+4. SSH into the VM:
 
 ```bash
 git clone https://github.com/xhoang0509/liveboard.git
@@ -121,34 +127,37 @@ cd liveboard/deploy/oracle
 DOMAIN=liveboard.duckdns.org ./setup.sh
 ```
 
-Script cài Docker, mở 80/443 trên iptables, copy compose + Caddyfile vào `~/liveboard`,
-tạo `.env`, pull image và `up -d`. Caddy tự xin Let's Encrypt cho `DOMAIN`.
+The script installs Docker, opens 80/443 in iptables, copies compose + Caddyfile into
+`~/liveboard`, creates `.env`, pulls the image and runs `up -d`. Caddy obtains a
+Let's Encrypt certificate for `DOMAIN`.
 
-Sau đó thêm 3 secret `VM_HOST` / `VM_USER` / `VM_SSH_KEY`, và mỗi lần push `main`
-Actions sẽ tự pull image mới + restart:
+Then add the three secrets `VM_HOST` / `VM_USER` / `VM_SSH_KEY`; every push to `main`
+makes Actions pull the new image and restart:
 
 ```
 ssh <user>@<host> "cd ~/liveboard && IMAGE=ghcr.io/xhoang0509/liveboard:latest docker compose pull liveboard && docker compose up -d"
 ```
 
-SQLite nằm ở `~/liveboard/data` (bind mount) nên sống qua mọi lần deploy.
-Log: `docker compose logs -f liveboard`.
+SQLite lives in `~/liveboard/data` (bind mount) and survives deployments.
+Logs: `docker compose logs -f liveboard`.
 
-## Kiểm tra sau khi deploy
+## Verifying a deployment
 
 ```bash
 curl -fsS https://<domain>/api/health
 # {"clients":0,"exchange":"bybit-ge","focuses":0,"mock":false,"status":"live","tickers":319}
 ```
 
-- `status` phải là `live`; nếu `down` thì upstream bị chặn — đổi `EXCHANGE` hoặc region.
-- Mở trình duyệt: chart + order book phải chạy, DevTools → Network → `ws` status `101`.
+- `status` must be `live`; `down` means the upstream is blocked — change `EXCHANGE`
+  or the region.
+- In the browser: chart and order book must be live; DevTools → Network → `ws` shows
+  status `101`.
 
-## Build / chạy tại máy
+## Building and running locally
 
 ```bash
 docker build -t liveboard .
 docker run --rm -p 8080:8080 -v "$PWD/data:/app/data" liveboard
-# mock, không cần mạng:
+# fake data, no network:
 docker run --rm -p 8080:8080 -e MOCK=1 liveboard
 ```

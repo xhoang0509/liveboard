@@ -1,28 +1,28 @@
-## Việc gì
+## What
 
-<!-- 1-2 câu: thay đổi gì và vì sao. Kèm link issue/roadmap nếu có. -->
+<!-- 1-2 sentences: what changed and why. Link the issue/roadmap item if any. -->
 
-## Đã làm
+## Changes
 
 -
 -
 
-## Cách kiểm chứng
+## How to verify
 
-<!-- Lệnh đã chạy, số liệu, hoặc bước bấm tay -->
+<!-- Commands run, numbers observed, or manual steps -->
 
 ```bash
 make test
 ```
 
-## Ảnh / video
+## Screenshots / video
 
-<!-- Bắt buộc với thay đổi UI: kèm screenshot trước/sau -->
+<!-- Required for UI changes: before/after -->
 
 ## Checklist
 
-- [ ] `make test` xanh
-- [ ] `make web` build được (nếu sửa frontend)
-- [ ] Đã chạy thử `make dev` hoặc `make dev-mock`
-- [ ] Không commit file sinh ra (`bin/`, `web/dist/`, `data/`, `tmp/`)
-- [ ] Nếu đổi env/flag: đã cập nhật `docs/deploy.md` / `README.md`
+- [ ] `make test` passes
+- [ ] `make web` builds (if the frontend changed)
+- [ ] Ran it via `make dev` or `make dev-mock`
+- [ ] No generated files committed (`bin/`, `web/dist/`, `data/`, `tmp/`)
+- [ ] Updated `docs/deploy.md` / `README.md` when flags, env vars or deploy steps changed
