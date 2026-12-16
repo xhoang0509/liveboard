@@ -5,7 +5,7 @@ GitHub Actions:
 
 | Path | Free? | 24/7? | Domain | Use when |
 |---|---|---|---|---|
-| **Render** (Docker, free plan) | ✅ | ❌ sleeps after ~15 min idle | `*.onrender.com` | You want a public URL in 5 minutes |
+| **Render** (Docker, free plan) | ✅ | ❌ sleeps after ~15 min idle | [liveboard-8hyn.onrender.com](https://liveboard-8hyn.onrender.com/) | You want a public URL in 5 minutes |
 | **Oracle Always Free** (Ampere A1) | ✅ forever | ✅ | your own domain (DuckDNS/is-a.dev) | You want the relay to run continuously with durable SQLite |
 
 The image is deliberately **a single container**: the Go relay also serves `web/dist`
